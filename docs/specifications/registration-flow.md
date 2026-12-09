@@ -401,14 +401,22 @@ Every rate-limit name used by a route **must** exist in `service.DefaultRateLimi
 
 ### 13.1 Automated
 
-| Area | File | Notes |
+| Area | File | Covers |
 | --- | --- | --- |
-| OTP Redis logic (cooldown, cap, replace, revoke, concurrent reserve/issue) | `service/otp_service_test.go` | miniredis runs the Lua scripts. **`Verify` tests to add.** |
-| Registration domain logic | `service/registration_service_test.go` | Fakes for every dependency. **Fakes need `GetPending` and `Verify`; `ConfirmRegistration` tests to add.** |
-| Routes + middleware | `router/registration_routes_test.go` | Real `AuthService`, fake domain service |
-| Middleware (guard, limits, fail-closed) | `service/middleware_test.go` | |
+| `OTPService.Verify` / `RevokeVerifiedQuietly` | `service/otp_verify_test.go` | Token stored hashed with fields + TTL; code consumed; wrong code counts; lockout at 5; exhausted code; expiry of code and token; single use; scoping by purpose/tenant/phone/device; hash-tag sharing; 50 concurrent correct → 1 winner; 50 concurrent wrong → 1 lockout; Redis down; unexpected script status (miniredis runs the Lua) |
+| `RegistrationService.ConfirmRegistration` | `service/registration_confirm_test.go` | Success (token, audit, commit, verifies against `devices.id`); missing tenant/device; no pending device; lookup error; 2007/2008 audited and committed; rejected answer kept when audit or commit fails; Verify internal error; token revoked when audit or commit fails after success |
+| `DeviceService.GetPending` (integration) | `service/devices_integration_test.go` | Real SQL + RLS: finds pending device; unknown; BLOCKED/REVOKED not found; other tenant can't see it; DB errors wrapped. **Skipped unless `OFC_TEST_DATABASE_DSN` is set**; each test rolls back its transaction |
+| Route + handler | `router/registration_confirm_routes_test.go` | 200 envelope, `Cache-Control`, input/context passed to service; phone normalisation; OTP and phone validation tables; bad bodies; every header rejection; replay 409; error → HTTP mapping without leaking internals; per-device rate limit (and its independence from register-request); GET rejected |
+| `ConfirmOTPRequest.Validate` | `models/otp_test.go` | Every OTP/phone rule, other OTP lengths, non-ASCII digits |
 
-Run: `go test -race ./...`
+Coverage of the confirm path (handler, DTO validation, domain service, `GetPending`, `Verify` and helpers) is **99 % of statements (97/98)** with the integration tests enabled. The one uncovered statement is the `crypto/rand.Read` error check in `Verify`, unreachable since Go 1.24 (`Read` never returns an error).
+
+```bash
+go test -race ./...                                    # unit tests (CI)
+OFC_TEST_DATABASE_DSN="host=127.0.0.1 port=5432 user=ofc_app password=dev_ofc_app_123 dbname=ofc_user_service sslmode=disable" \
+  go test ./service -run GetPending -v                 # + Postgres integration
+go test ./... -coverpkg=./service,./handlers,./models,./utils -coverprofile=cover.out && go tool cover -func=cover.out
+```
 
 ### 13.2 Manual end-to-end (development stage)
 
@@ -461,6 +469,7 @@ Bottleneck: Postgres commit flushes (`WALWrite` / `WalSync` waits) on Docker Des
 
 | Date | Change |
 | --- | --- |
+| 2026-12-09 | Confirm unit + route + integration tests added (99 % statement coverage of the confirm path). |
 | 2026-12-09 | Confirm hardened: code consumption and token write are one Lua script; token key moved under the phone's hash tag (`otp:{…}:verified:<sha256>`); device lookup + audit in one transaction; token revoked if audit/commit fails; blocked/revoked devices answer 2007; `expires_at` never later than the real expiry. |
 | 2026-12-09 | Spec created. Steps 1–2 built: `register-request`, `register-confirm`. `devices.device_uuid` renamed to `client_device_id` (varchar); `devices.id` no longer returned to clients; OTP held against `devices.id`; confirm rate limits added; IP canonicalised before insert. |
 
@@ -468,6 +477,5 @@ Bottleneck: Postgres commit flushes (`WALWrite` / `WalSync` waits) on Docker Des
 
 - [ ] Step 3 `register-complete` (see §7)
 - [ ] Real `SMSSender` provider (non-development stages return 503 / 2004 until wired)
-- [ ] Unit tests for `OTPService.Verify` (incl. token key + TTL), `RevokeVerifiedQuietly` and `RegistrationService.ConfirmRegistration` (fakes need `GetPending`, `Verify`, `RevokeVerifiedQuietly`)
 - [ ] `AuditLog.IPAddress` is `*net.IP`; switch to `*string` before anything reads audit rows (scan fails on `inet`)
 - [ ] Architecture guide §6/§11 still list success as `0` and tenant-not-found as `2000`; code uses `2000` success and `2005` tenant-not-found
