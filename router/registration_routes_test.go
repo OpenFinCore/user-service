@@ -27,6 +27,11 @@ type fakeRegistration struct {
 	gotIn  service.RequestOTPInput
 	res    *service.RequestOTPResult
 	err    error
+
+	confirmCalled bool
+	gotConfirm    service.ConfirmOtpInput
+	confirmRes    *service.ConfirmOtpResponse
+	confirmErr    error
 }
 
 func (f *fakeRegistration) RequestOTP(ctx c.Context, in service.RequestOTPInput) (*service.RequestOTPResult, error) {
@@ -34,8 +39,9 @@ func (f *fakeRegistration) RequestOTP(ctx c.Context, in service.RequestOTPInput)
 	return f.res, f.err
 }
 
-func (f *fakeRegistration) ConfirmRegistration(c.Context, service.ConfirmOtpInput) (*service.ConfirmOtpResponse, error) {
-	return nil, nil
+func (f *fakeRegistration) ConfirmRegistration(ctx c.Context, in service.ConfirmOtpInput) (*service.ConfirmOtpResponse, error) {
+	f.confirmCalled, f.gotCtx, f.gotConfirm = true, ctx, in
+	return f.confirmRes, f.confirmErr
 }
 
 // newTestAPI wires the registration routes exactly like New does, with a
@@ -45,13 +51,22 @@ func newTestAPI(t *testing.T, reg *fakeRegistration) http.Handler {
 	mr := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	return newAPI(service.NewAuthService(client, 5*time.Minute), handlers.NewRegistrationHandler(reg, &conf.Config{}))
+	return newAPI(service.NewAuthService(client, 5*time.Minute), handlers.NewRegistrationHandler(reg, testConfig))
 }
 
-// post sends a request with fresh, valid guard headers.
+// testConfig is the configuration the handlers see in route tests.
+var testConfig = &conf.Config{OTP: conf.OTPConfig{Length: 6}}
+
+// post sends a register-request with fresh, valid guard headers.
 func post(t *testing.T, api http.Handler, tenant, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/users/register-request", strings.NewReader(body))
+	return postTo(t, api, "/v1/users/register-request", tenant, body)
+}
+
+// postTo sends a POST to path with fresh, valid guard and device headers.
+func postTo(t *testing.T, api http.Handler, path, tenant, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set(service.HeaderRequestID, uuid.NewString())
 	req.Header.Set(service.HeaderTimestamp, strconv.FormatInt(time.Now().Unix(), 10))
 	if tenant != "" {
