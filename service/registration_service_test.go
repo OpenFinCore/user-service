@@ -51,15 +51,6 @@ func (f fakeTenants) GetActiveByID(c.Context, uuid.UUID) (*models.ServiceProvide
 	return f.sp, nil
 }
 
-type fakeStatuses map[string]int16
-
-func (f fakeStatuses) IDByName(_ c.Context, name string) (int16, error) {
-	if id, ok := f[name]; ok {
-		return id, nil
-	}
-	return 0, errors.New("unknown status " + name)
-}
-
 type fakeUsers struct{ taken bool }
 
 func (f fakeUsers) PhoneExists(c.Context, uuid.UUID, string) (bool, error) { return f.taken, nil }
@@ -201,13 +192,12 @@ func (h *registrationHarness) ctx() c.Context {
 	return c.NewContext(context.Background()).WithServiceProviderID(h.tenant).WithDeviceMetaData(testDevice).WithSession("test")
 }
 
-func wantAppError(t *testing.T, err error, want models.ResponseCode) *models.AppError {
+func wantAppError(t *testing.T, err error, want models.ResponseCode) {
 	t.Helper()
 	appErr, ok := models.AsAppError(err)
 	if !ok || appErr.Code != want.Code {
 		t.Fatalf("want code %d (%s), got %v", want.Code, want.Message, err)
 	}
-	return appErr
 }
 
 var testDevice = models.DeviceHeaders{ClientDeviceID: "device-abc", DeviceType: "MOBILE_ANDROID", OSName: "Android"}
@@ -308,7 +298,8 @@ func TestRequestOTP_RateLimitPassesThrough(t *testing.T) {
 	h := newRegistrationHarness(true)
 	h.otps.reserveErr = models.NewAppError(models.CodeOTPResendCooldown).WithRetryAfter(40 * time.Second)
 	_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
-	if wantAppError(t, err, models.CodeOTPResendCooldown).RetryAfter != 40*time.Second {
+	wantAppError(t, err, models.CodeOTPResendCooldown)
+	if appErr, _ := models.AsAppError(err); appErr.RetryAfter != 40*time.Second {
 		t.Fatal("retry-after must be preserved")
 	}
 	if len(h.audit.entries) != 0 {
