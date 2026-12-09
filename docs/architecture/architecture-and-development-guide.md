@@ -443,7 +443,7 @@ Every tenant-scoped table has an RLS policy keyed on `current_service_provider_i
 
 | Device header | Required | Limit |
 | --- | --- | --- |
-| `X-Device-ID` | yes | 128 chars (stored as `devices.device_uuid`) |
+| `X-Device-ID` | yes | 128 chars (stored as `devices.client_device_id`) |
 | `X-Device-Type` | yes | `MOBILE_IOS`, `MOBILE_ANDROID`, `WEB`, `DESKTOP`, `API_CLIENT` |
 | `X-Device-Name` | no | 150 chars |
 | `X-OS-Name` | no | 64 chars |

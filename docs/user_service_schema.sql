@@ -514,7 +514,7 @@ CREATE TABLE IF NOT EXISTS devices (
                             REFERENCES service_providers(id)
                             ON DELETE CASCADE,
     user_id             UUID,               -- NULL while PENDING_VERIFICATION (before the user exists)
-    device_uuid         VARCHAR(128) NOT NULL,
+    client_device_id         VARCHAR(128) NOT NULL,
     device_name         VARCHAR(150),
     device_type         VARCHAR(32) NOT NULL,
     os_name             VARCHAR(64),
@@ -553,11 +553,11 @@ BEGIN
 END;
 $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_devices_user_device ON devices(service_provider_id, user_id, device_uuid);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_devices_user_device ON devices(service_provider_id, user_id, client_device_id);
 -- At most one pending (not yet linked to a user) row per tenant + device;
 -- the ON CONFLICT target of the pending-device upsert. (NULL user_ids are
 -- distinct in uq_devices_user_device, so it cannot enforce this.)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_devices_pending_device ON devices(service_provider_id, device_uuid) WHERE user_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_devices_pending_device ON devices(service_provider_id, client_device_id) WHERE user_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(service_provider_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_devices_status ON devices(service_provider_id, status_id);
 CREATE INDEX IF NOT EXISTS idx_devices_last_seen ON devices(service_provider_id, last_seen_at);
