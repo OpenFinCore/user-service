@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 )
@@ -41,6 +42,15 @@ func ParseIP(s string) *net.IP {
 		return nil
 	}
 	return &ip
+}
+
+func IPString(s string) *string {
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return nil
+	}
+	v := addr.WithZone("").String()
+	return &v
 }
 
 func OptionalString(s string) *string {

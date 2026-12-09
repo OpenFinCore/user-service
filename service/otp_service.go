@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -33,6 +34,13 @@ type OTPPolicy struct {
 	ResendCooldown     time.Duration
 	MaxRequestsPerHour int
 	MaxVerifyAttempts  int
+	// VerifiedTokenTTL is how long the token Verify returns stays valid.
+	VerifiedTokenTTL time.Duration
+}
+
+type VerifiedOTP struct {
+	Token     string
+	ExpiresAt time.Time
 }
 
 // IssuedOTP is a freshly issued code. Code is the plain value and must
@@ -56,6 +64,7 @@ type IssuedOTP struct {
 //	otp:{P:T:R}:device:D:code  hash {code_hash, attempts, max_attempts, created_at}, TTL = policy.TTL
 //	otp:{P:T:R}:cooldown       set while a resend is not yet allowed
 //	otp:{P:T:R}:hourly         number of codes issued in the current hour window
+//	otp:{P:T:R}:verified:H     hash {purpose, sp_id, recipient, device_id}, H = sha256(token), TTL = policy.VerifiedTokenTTL
 type OTPService struct {
 	redis  *redis.Client
 	secret []byte
@@ -229,8 +238,97 @@ func (s *OTPService) RevokeQuietly(ctx c.Context, purpose string, spID uuid.UUID
 	}
 }
 
+// verifyScript checks a code and, on a match, consumes it AND stores the
+// verified-token record in the same atomic step, so a code can never be
+// used up without its token existing (and no concurrent caller can match
+// the same code twice).
+//
+// KEYS[1] = code key, KEYS[2] = verified-token key (same {hash tag}, so
+// this also works on Redis Cluster).
+// ARGV[1] = HMAC of the submitted code, ARGV[2] = token TTL (ms),
+// ARGV[3..6] = purpose, sp_id, recipient, device_id stored on the token.
+//
+// Returns 0 = verified, 1 = no code (expired/used/never issued),
+// 2 = wrong code (attempts left), 3 = attempts exhausted (code destroyed).
+var verifyScript = redis.NewScript(`
+local h = redis.call('HMGET', KEYS[1], 'code_hash', 'attempts', 'max_attempts')
+if not h[1] then
+  return 1
+end
+local max = tonumber(h[3])
+if tonumber(h[2]) >= max then
+  redis.call('DEL', KEYS[1])
+  return 3
+end
+if h[1] ~= ARGV[1] then
+  if redis.call('HINCRBY', KEYS[1], 'attempts', 1) >= max then
+    redis.call('DEL', KEYS[1])
+    return 3
+  end
+  return 2
+end
+redis.call('DEL', KEYS[1])
+redis.call('HSET', KEYS[2], 'purpose', ARGV[3], 'sp_id', ARGV[4], 'recipient', ARGV[5], 'device_id', ARGV[6])
+redis.call('PEXPIRE', KEYS[2], ARGV[2])
+return 0
+`)
+
+// Verify checks code against the one held for (purpose, tenant, recipient,
+// device). On a match the code is consumed and a single-use token is
+// returned; the token is stored only as a SHA-256 hash, under the
+// recipient's hash tag (see verifiedTokenKey), valid for
+// policy.VerifiedTokenTTL. Wrong/expired codes return CodeInvalidOTP; the
+// last allowed wrong attempt destroys the code and returns
+// CodeTooManyFailedOTPAttempts.
+func (s *OTPService) Verify(ctx c.Context, purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID, code string) (*VerifiedOTP, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, fmt.Errorf("otp: generating token: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	// Taken before the script runs, so the reported expiry is never later
+	// than the real one.
+	now := s.now().UTC()
+
+	status, err := verifyScript.Run(stdContext(ctx), s.redis,
+		[]string{s.keys(purpose, spID, recipient, deviceID)[0], s.verifiedTokenKey(purpose, spID, recipient, token)},
+		s.hash(purpose, spID, recipient, deviceID, code),
+		s.policy.VerifiedTokenTTL.Milliseconds(),
+		purpose, spID.String(), recipient, deviceID.String(),
+	).Int()
+	if err != nil {
+		return nil, fmt.Errorf("otp: verifying code: %w", err)
+	}
+
+	switch status {
+	case 0:
+		return &VerifiedOTP{Token: token, ExpiresAt: now.Add(s.policy.VerifiedTokenTTL)}, nil
+	case 1, 2:
+		return nil, models.NewAppError(models.CodeInvalidOTP)
+	case 3:
+		return nil, models.NewAppError(models.CodeTooManyFailedOTPAttempts)
+	default:
+		return nil, fmt.Errorf("otp: unexpected verify status %d", status)
+	}
+}
+
+func (s *OTPService) RevokeVerifiedQuietly(ctx c.Context, purpose string, spID uuid.UUID, recipient, token string) {
+	if err := s.redis.Del(stdContext(ctx), s.verifiedTokenKey(purpose, spID, recipient, token)).Err(); err != nil {
+		logger.LogError(ctx.Session(), fmt.Errorf("otp: revoking verified token: %w", err))
+	}
+}
+
+func (s *OTPService) verifiedTokenKey(purpose string, spID uuid.UUID, recipient, token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return otpTag(purpose, spID, recipient) + ":verified:" + hex.EncodeToString(sum[:])
+}
+
+func otpTag(purpose string, spID uuid.UUID, recipient string) string {
+	return "otp:{" + purpose + ":" + spID.String() + ":" + recipient + "}"
+}
+
 func (s *OTPService) keys(purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID) []string {
-	tag := "otp:{" + purpose + ":" + spID.String() + ":" + recipient + "}"
+	tag := otpTag(purpose, spID, recipient)
 	return []string{tag + ":device:" + deviceID.String() + ":code", tag + ":cooldown", tag + ":hourly"}
 }
 

@@ -167,7 +167,7 @@ func wantAppError(t *testing.T, err error, want models.ResponseCode) *models.App
 	return appErr
 }
 
-var testDevice = models.DeviceFilters{DeviceID: "device-abc", DeviceType: "MOBILE_ANDROID", OSName: "Android"}
+var testDevice = models.DeviceHeaders{ClientDeviceID: "device-abc", DeviceType: "MOBILE_ANDROID", OSName: "Android"}
 
 // ---- tests ---------------------------------------------------------------
 
@@ -283,11 +283,11 @@ func TestRequestOTP_RegistersPendingDeviceAndHoldsOTPAgainstIt(t *testing.T) {
 		t.Fatalf("want one device registered, got %d", len(h.devices.registered))
 	}
 	d := h.devices.registered[0]
-	if d.DeviceUUID != "device-abc" || d.DeviceType != "MOBILE_ANDROID" || d.OSName == nil || *d.OSName != "Android" ||
+	if d.ClientDeviceID != "device-abc" || d.DeviceType != "MOBILE_ANDROID" || d.OSName == nil || *d.OSName != "Android" ||
 		d.DeviceName != nil || d.IPAddress == nil || d.UserAgent == nil || *d.UserAgent != "app/1.0" || d.ServiceProviderID != h.tenant {
 		t.Fatalf("unexpected device %+v", d)
 	}
-	if res.DeviceID != d.ID || len(h.otps.devices) != 1 || h.otps.devices[0] != d.ID {
+	if res.DeviceRecordID != d.ID || len(h.otps.devices) != 1 || h.otps.devices[0] != d.ID {
 		t.Fatal("the OTP must be held against the registered device and its id returned")
 	}
 	if e := h.audit.entries[0]; e.ResourceType != "device" || e.ResourceID == nil || *e.ResourceID != d.ID {
