@@ -74,12 +74,15 @@ func (h HTTPConfig) TrustedProxyPrefixes() []netip.Prefix {
 }
 
 type OTPConfig struct {
-	Length                int    `json:"length"`
-	TTLSeconds            int    `json:"ttlSeconds"`
-	ResendCooldownSeconds int    `json:"resendCooldownSeconds"`
-	MaxRequestsPerHour    int    `json:"maxRequestsPerHour"`
-	MaxVerifyAttempts     int    `json:"maxVerifyAttempts"`
-	HashSecret            string `json:"hashSecret"`
+	Length                int `json:"length"`
+	TTLSeconds            int `json:"ttlSeconds"`
+	ResendCooldownSeconds int `json:"resendCooldownSeconds"`
+	MaxRequestsPerHour    int `json:"maxRequestsPerHour"`
+	MaxVerifyAttempts     int `json:"maxVerifyAttempts"`
+	// VerifiedRegisterationTokenTtlSeconds is how long the single-use token returned by
+	// a successful OTP verify stays valid.
+	VerifiedRegisterationTokenTtlSeconds int    `json:"verifiedRegisterationTokenTtlSeconds"`
+	HashSecret                           string `json:"hashSecret"`
 }
 
 // RateLimitConfig overrides one named route rate limit (see
@@ -294,6 +297,9 @@ func applyDefaults(c *Config) {
 	}
 	if c.OTP.MaxVerifyAttempts <= 0 {
 		c.OTP.MaxVerifyAttempts = 5
+	}
+	if c.OTP.VerifiedRegisterationTokenTtlSeconds <= 0 {
+		c.OTP.VerifiedRegisterationTokenTtlSeconds = 900
 	}
 }
 

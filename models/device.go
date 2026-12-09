@@ -2,7 +2,6 @@ package models
 
 import (
 	"errors"
-	"net"
 	"slices"
 	"time"
 
@@ -24,16 +23,16 @@ type Device struct {
 	UserID *uuid.UUID `gorm:"column:user_id;type:uuid" json:"user_id,omitempty"`
 	User   *User      `gorm:"foreignKey:UserID;references:ID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
 
-	DeviceUUID string  `gorm:"column:device_uuid;size:128;not null" json:"device_uuid"`
-	DeviceName *string `gorm:"column:device_name;size:150" json:"device_name,omitempty"`
-	DeviceType string  `gorm:"column:device_type;size:32;not null;check:chk_device_type,device_type IN ('MOBILE_IOS','MOBILE_ANDROID','WEB','DESKTOP','API_CLIENT')" json:"device_type"`
-	OSName     *string `gorm:"column:os_name;size:64" json:"os_name,omitempty"`
-	OSVersion  *string `gorm:"column:os_version;size:32" json:"os_version,omitempty"`
-	AppVersion *string `gorm:"column:app_version;size:32" json:"app_version,omitempty"`
-	FCMToken   *string `gorm:"column:fcm_token" json:"-"`
-	IPAddress  *net.IP `gorm:"column:ip_address;type:inet" json:"ip_address,omitempty"`
-	UserAgent  *string `gorm:"column:user_agent" json:"user_agent,omitempty"`
-	IsTrusted  bool    `gorm:"column:is_trusted;not null;default:false" json:"is_trusted"`
+	ClientDeviceID string  `gorm:"column:client_device_id;size:128;not null" json:"client_device_id"`
+	DeviceName     *string `gorm:"column:device_name;size:150" json:"device_name,omitempty"`
+	DeviceType     string  `gorm:"column:device_type;size:32;not null;check:chk_device_type,device_type IN ('MOBILE_IOS','MOBILE_ANDROID','WEB','DESKTOP','API_CLIENT')" json:"device_type"`
+	OSName         *string `gorm:"column:os_name;size:64" json:"os_name,omitempty"`
+	OSVersion      *string `gorm:"column:os_version;size:32" json:"os_version,omitempty"`
+	AppVersion     *string `gorm:"column:app_version;size:32" json:"app_version,omitempty"`
+	FCMToken       *string `gorm:"column:fcm_token" json:"-"`
+	IPAddress      *string `gorm:"column:ip_address;type:inet" json:"ip_address,omitempty"`
+	UserAgent      *string `gorm:"column:user_agent" json:"user_agent,omitempty"`
+	IsTrusted      bool    `gorm:"column:is_trusted;not null;default:false" json:"is_trusted"`
 
 	StatusID int16         `gorm:"column:status_id;not null" json:"status_id"`
 	Status   *DeviceStatus `gorm:"foreignKey:StatusID;references:ID;constraint:OnDelete:RESTRICT" json:"status,omitempty"`
@@ -50,7 +49,7 @@ func (Device) TableName() string { return "devices" }
 var DeviceTypes = []string{"MOBILE_IOS", "MOBILE_ANDROID", "WEB", "DESKTOP", "API_CLIENT"}
 
 var (
-	ErrDeviceUUIDRequired        = errors.New("device: device uuid is required")
+	ErrClientDeviceIDRequired    = errors.New("device: client device id is required")
 	ErrDeviceTypeRequired        = errors.New("device: device type is required")
 	ErrServiceProviderIDRequired = errors.New("device: service provider id is required")
 )
@@ -59,8 +58,8 @@ var (
 // (resolved by name through DeviceStatusService). UserID may be nil for a
 // device that is still pending verification.
 func (d *Device) NewDevice(statusID int16) (*Device, error) {
-	if d.DeviceUUID == "" {
-		return nil, ErrDeviceUUIDRequired
+	if d.ClientDeviceID == "" {
+		return nil, ErrClientDeviceIDRequired
 	}
 	if d.DeviceType == "" {
 		return nil, ErrDeviceTypeRequired
@@ -73,7 +72,7 @@ func (d *Device) NewDevice(statusID int16) (*Device, error) {
 		ID:                uuid.New(),
 		ServiceProviderID: d.ServiceProviderID,
 		UserID:            d.UserID,
-		DeviceUUID:        d.DeviceUUID,
+		ClientDeviceID:    d.ClientDeviceID,
 		DeviceName:        d.DeviceName,
 		DeviceType:        d.DeviceType,
 		OSName:            d.OSName,
@@ -89,22 +88,26 @@ func (d *Device) NewDevice(statusID int16) (*Device, error) {
 	return device, nil
 }
 
-type DeviceFilters struct {
-	DeviceID   string `header:"X-Device-ID"`
-	DeviceName string `header:"X-Device-Name"`
-	DeviceType string `header:"X-Device-Type" binding:"oneof=MOBILE_IOS MOBILE_ANDROID WEB DESKTOP API_CLIENT"`
-	OSName     string `header:"X-OS-Name"`
-	OSVersion  string `header:"X-OS-Version"`
-	AppVersion string `header:"X-App-Version"`
+// DeviceHeaders are the device headers a request carries.
+type DeviceHeaders struct {
+	// ClientDeviceID is the client's own identifier for its device
+	// (X-Device-ID): any string up to 128 chars, stored in
+	// devices.client_device_id. It is NOT devices.id, the server's row id.
+	ClientDeviceID string `header:"X-Device-ID"`
+	DeviceName     string `header:"X-Device-Name"`
+	DeviceType     string `header:"X-Device-Type" binding:"oneof=MOBILE_IOS MOBILE_ANDROID WEB DESKTOP API_CLIENT"`
+	OSName         string `header:"X-OS-Name"`
+	OSVersion      string `header:"X-OS-Version"`
+	AppVersion     string `header:"X-App-Version"`
 }
 
 // ValidateDevice checks the device headers sent with a request. The length
 // limits match the devices table columns.
-func (d *DeviceFilters) ValidateDevice() error {
+func (d *DeviceHeaders) ValidateDevice() error {
 	switch {
-	case d.DeviceID == "":
+	case d.ClientDeviceID == "":
 		return NewAppError(CodeDeviceIDHeaderRequired)
-	case len(d.DeviceID) > 128:
+	case len(d.ClientDeviceID) > 128:
 		return NewAppError(CodeDeviceIDHeaderInvalid)
 	case d.DeviceType == "":
 		return NewAppError(CodeDeviceTypeHeaderRequired)

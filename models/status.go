@@ -66,6 +66,9 @@ const (
 	ServiceProviderStatusActive = "ACTIVE"
 
 	UserStatusActive = "ACTIVE"
+)
 
+// Seeded status names for devices. Status ids are assigned by the seeder
+const (
 	DeviceStatusPendingVerification = "PENDING_VERIFICATION"
 )

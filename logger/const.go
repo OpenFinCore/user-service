@@ -11,10 +11,6 @@ const (
 )
 
 const (
-	internalVersion = "V1"
-)
-
-const (
 	// byte*kb
 	MB = 1024 * 1024
 )

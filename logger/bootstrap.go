@@ -70,7 +70,7 @@ func (m OverloadedEncoder) EncodeEntry(entry zapcore.Entry, fields []zapcore.Fie
 		target := field.Interface
 		reflectedType := reflect.TypeOf(target)
 		if target != nil {
-			if reflectedType.Kind() == reflect.Struct || reflectedType.Kind() == reflect.Ptr {
+			if reflectedType.Kind() == reflect.Struct || reflectedType.Kind() == reflect.Pointer {
 				targetMap := make(map[string]interface{})
 
 				inrec, _ := json.Marshal(target)

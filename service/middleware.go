@@ -271,16 +271,16 @@ func deviceMiddleware(next http.Handler) http.Handler {
 }
 
 // DeviceHeaders reads the X-Device-* headers describing the caller's
-// device (trimmed; validate with DeviceFilters.ValidateDevice).
-func DeviceHeaders(r *http.Request) models.DeviceFilters {
+// device (trimmed; validate with DeviceHeaders.ValidateDevice).
+func DeviceHeaders(r *http.Request) models.DeviceHeaders {
 	get := func(name string) string { return strings.TrimSpace(r.Header.Get(name)) }
-	return models.DeviceFilters{
-		DeviceID:   get(HeaderDeviceID),
-		DeviceName: get(HeaderDeviceName),
-		DeviceType: get(HeaderDeviceType),
-		OSName:     get(HeaderOSName),
-		OSVersion:  get(HeaderOSVersion),
-		AppVersion: get(HeaderAppVersion),
+	return models.DeviceHeaders{
+		ClientDeviceID: get(HeaderDeviceID),
+		DeviceName:     get(HeaderDeviceName),
+		DeviceType:     get(HeaderDeviceType),
+		OSName:         get(HeaderOSName),
+		OSVersion:      get(HeaderOSVersion),
+		AppVersion:     get(HeaderAppVersion),
 	}
 }
 

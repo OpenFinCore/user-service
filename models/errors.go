@@ -55,13 +55,17 @@ var (
 	CodeTooManyRequests               = ResponseCode{1016, KindRateLimited, "Too many requests, please try again later"}
 	CodePhoneNumberRequired           = ResponseCode{1100, KindValidation, "Phone Number is required"}
 	CodePhoneNumberInvalid            = ResponseCode{1101, KindValidation, "Phone Number must be in international format, e.g. +923001234567"}
+	CodeOtpRequired                   = ResponseCode{1102, KindValidation, "OTP is required"}
+	CodeOtpInvalid                    = ResponseCode{1103, KindValidation, "OTP must be exactly the configured number of digits"}
 
-	CodeServiceProviderNotFound = ResponseCode{2005, KindNotFound, "Service Provider not found"}
-	CodePhoneAlreadyRegistered  = ResponseCode{2001, KindConflict, "Phone Number is already registered"}
-	CodeOTPResendCooldown       = ResponseCode{2002, KindRateLimited, "Please wait before requesting another code"}
-	CodeOTPHourlyLimit          = ResponseCode{2003, KindRateLimited, "Too many codes requested for this Phone Number, try again later"}
-	CodeOTPDeliveryFailed       = ResponseCode{2004, KindUnavailable, "Could not send the verification code, please try again later"}
-	CodeDeviceNotAllowed        = ResponseCode{2006, KindForbidden, "This device cannot be used to register"}
+	CodeServiceProviderNotFound  = ResponseCode{2005, KindNotFound, "Service Provider not found"}
+	CodePhoneAlreadyRegistered   = ResponseCode{2001, KindConflict, "Phone Number is already registered"}
+	CodeOTPResendCooldown        = ResponseCode{2002, KindRateLimited, "Please wait before requesting another code"}
+	CodeOTPHourlyLimit           = ResponseCode{2003, KindRateLimited, "Too many codes requested for this Phone Number, try again later"}
+	CodeOTPDeliveryFailed        = ResponseCode{2004, KindUnavailable, "Could not send the verification code, please try again later"}
+	CodeDeviceNotAllowed         = ResponseCode{2006, KindForbidden, "This device cannot be used to register"}
+	CodeInvalidOTP               = ResponseCode{2007, KindValidation, "Invalid or expired OTP"}
+	CodeTooManyFailedOTPAttempts = ResponseCode{2008, KindRateLimited, "Too many wrong attempts, please request a new code"}
 
 	CodeInternal           = ResponseCode{5000, KindInternal, "Internal server error"}
 	CodeServiceUnavailable = ResponseCode{5001, KindUnavailable, "Service temporarily unavailable, please try again later"}

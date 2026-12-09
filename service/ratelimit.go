@@ -7,6 +7,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"ofc-user-service/logger"
 	"ofc-user-service/models"
 )
 
@@ -26,6 +27,8 @@ type RateLimit struct {
 var DefaultRateLimits = map[string]RateLimit{
 	"register-request:ip":     {Limit: 60, Window: time.Hour},
 	"register-request:device": {Limit: 10, Window: time.Hour},
+	"register-confirm:ip":     {Limit: 60, Window: time.Hour},
+	"register-confirm:device": {Limit: 10, Window: 30 * time.Minute},
 }
 
 // RateLimitKey extracts what a limit counts by from a request. An empty key
@@ -44,7 +47,7 @@ func ByDevice(r *http.Request) string {
 	if sp == nil || device == nil {
 		return ""
 	}
-	return sp.String() + ":" + device.DeviceID
+	return sp.String() + ":" + device.ClientDeviceID
 }
 
 // rateLimitScript is a fixed-window counter: INCR, and start the window's
@@ -76,6 +79,7 @@ func rateLimitMiddleware(rdb *redis.Client, name string, limit RateLimit, key Ra
 				return
 			}
 			if res[0] > int64(limit.Limit) {
+				logger.LogInfo(fmt.Sprintf("rate limit %q exceeded for key %q: %d > %d", name, k, res[0], limit.Limit), AppContext(r).Session())
 				WriteError(w, r, models.NewAppError(models.CodeTooManyRequests).WithRetryAfter(roundUpToSecond(time.Duration(res[1])*time.Millisecond)))
 				return
 			}

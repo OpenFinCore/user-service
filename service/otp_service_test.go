@@ -23,6 +23,7 @@ func newTestOTPService(t *testing.T) (*OTPService, *miniredis.Miniredis) {
 	t.Cleanup(func() { _ = client.Close() })
 	return NewOTPService(client, "test-secret", OTPPolicy{
 		Length: 6, TTL: 5 * time.Minute, ResendCooldown: time.Minute, MaxRequestsPerHour: 3, MaxVerifyAttempts: 5,
+		VerifiedTokenTTL: 15 * time.Minute,
 	}), mr
 }
 
