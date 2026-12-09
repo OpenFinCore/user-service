@@ -18,11 +18,20 @@ import (
 
 // ---- fakes ---------------------------------------------------------------
 
-type fakeStore struct{ commits, rollbacks int }
+type fakeStore struct {
+	commits, rollbacks int
+	commitErr          error
+}
 
-func (s *fakeStore) DB() *gorm.DB                                             { return nil }
-func (s *fakeStore) BeginTx(ctx c.Context) (c.Context, error)                 { return ctx.WithTx(&gorm.DB{}), nil }
-func (s *fakeStore) CommitTx(c.Context) error                                 { s.commits++; return nil }
+func (s *fakeStore) DB() *gorm.DB                             { return nil }
+func (s *fakeStore) BeginTx(ctx c.Context) (c.Context, error) { return ctx.WithTx(&gorm.DB{}), nil }
+func (s *fakeStore) CommitTx(c.Context) error {
+	if s.commitErr != nil {
+		return s.commitErr
+	}
+	s.commits++
+	return nil
+}
 func (s *fakeStore) Rollback(c.Context) error                                 { s.rollbacks++; return nil }
 func (s *fakeStore) AdvisoryXactLock(c.Context, int64) error                  { return nil }
 func (s *fakeStore) UpdateSeedRegistry(c.Context, *models.SeedRegistry) error { return nil }
@@ -58,6 +67,21 @@ func (f fakeUsers) PhoneExists(c.Context, uuid.UUID, string) (bool, error) { ret
 type fakeDevices struct {
 	registered []models.Device
 	err        error
+	// pending is what GetPending finds (matched on the client device id).
+	pending  *models.Device
+	getErr   error
+	lookedUp []string
+}
+
+func (f *fakeDevices) GetPending(_ c.Context, _ uuid.UUID, clientDeviceID string) (*models.Device, error) {
+	f.lookedUp = append(f.lookedUp, clientDeviceID)
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	if f.pending == nil || f.pending.ClientDeviceID != clientDeviceID {
+		return nil, nil
+	}
+	return f.pending, nil
 }
 
 func (f *fakeDevices) RegisterPending(_ c.Context, spID uuid.UUID, info models.Device) (*models.Device, error) {
@@ -76,6 +100,25 @@ type fakeOTPs struct {
 	issueErr   error
 	reserveErr error
 	reserved   []string
+
+	verifyRes     *VerifiedOTP
+	verifyErr     error
+	verifyCalls   []verifyCall
+	revokedTokens []string
+}
+
+type verifyCall struct {
+	purpose, recipient, code string
+	spID, deviceID           uuid.UUID
+}
+
+func (f *fakeOTPs) Verify(_ c.Context, purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID, code string) (*VerifiedOTP, error) {
+	f.verifyCalls = append(f.verifyCalls, verifyCall{purpose: purpose, recipient: recipient, code: code, spID: spID, deviceID: deviceID})
+	return f.verifyRes, f.verifyErr
+}
+
+func (f *fakeOTPs) RevokeVerifiedQuietly(_ c.Context, _ string, _ uuid.UUID, _ string, token string) {
+	f.revokedTokens = append(f.revokedTokens, token)
 }
 
 func (f *fakeOTPs) Reserve(_ c.Context, _ string, _ uuid.UUID, recipient string) error {
@@ -362,7 +405,14 @@ func TestRequestOTP_ReservationReleasedOnlyOnInternalFailure(t *testing.T) {
 }
 
 func TestMaskPhone(t *testing.T) {
-	if got := utils.MaskPhone("+923001234567"); got != "+92******4567" {
-		t.Fatalf("got %q", got)
+	for in, want := range map[string]string{
+		"+923001234567": "+92******4567",
+		"+12345678":     "+12**5678",
+		"+123456":       "****", // too short to keep both ends without revealing it all
+		"":              "****",
+	} {
+		if got := utils.MaskPhone(in); got != want {
+			t.Fatalf("MaskPhone(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
