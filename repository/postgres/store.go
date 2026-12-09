@@ -146,7 +146,7 @@ func migrate(db conf.PostgreDataSourceConfig) error {
 	if err != nil {
 		return fmt.Errorf("connecting to %s as admin: %w", db.Database, err)
 	}
-	defer admin.Close()
+	defer func() { _ = admin.Close() }()
 	if err := pingWithRetry(admin, db.ConnectAttempts); err != nil {
 		return fmt.Errorf("connecting to %s as admin: %w", db.Database, err)
 	}
@@ -162,7 +162,7 @@ func migrate(db conf.PostgreDataSourceConfig) error {
 		return fmt.Errorf("opening admin gorm connection: %w", err)
 	}
 	if sqlDB, err := gdb.DB(); err == nil {
-		defer sqlDB.Close()
+		defer func() { _ = sqlDB.Close() }()
 	}
 	for _, table := range migratedModels() {
 		if err := gdb.AutoMigrate(table); err != nil {
@@ -190,7 +190,7 @@ func createDatabase(db conf.PostgreDataSourceConfig) error {
 	if err != nil {
 		return err
 	}
-	defer server.Close()
+	defer func() { _ = server.Close() }()
 	if err := pingWithRetry(server, db.ConnectAttempts); err != nil {
 		return fmt.Errorf("connecting to postgres server as admin: %w", err)
 	}
