@@ -18,11 +18,20 @@ import (
 
 // ---- fakes ---------------------------------------------------------------
 
-type fakeStore struct{ commits, rollbacks int }
+type fakeStore struct {
+	commits, rollbacks int
+	commitErr          error
+}
 
-func (s *fakeStore) DB() *gorm.DB                                             { return nil }
-func (s *fakeStore) BeginTx(ctx c.Context) (c.Context, error)                 { return ctx.WithTx(&gorm.DB{}), nil }
-func (s *fakeStore) CommitTx(c.Context) error                                 { s.commits++; return nil }
+func (s *fakeStore) DB() *gorm.DB                             { return nil }
+func (s *fakeStore) BeginTx(ctx c.Context) (c.Context, error) { return ctx.WithTx(&gorm.DB{}), nil }
+func (s *fakeStore) CommitTx(c.Context) error {
+	if s.commitErr != nil {
+		return s.commitErr
+	}
+	s.commits++
+	return nil
+}
 func (s *fakeStore) Rollback(c.Context) error                                 { s.rollbacks++; return nil }
 func (s *fakeStore) AdvisoryXactLock(c.Context, int64) error                  { return nil }
 func (s *fakeStore) UpdateSeedRegistry(c.Context, *models.SeedRegistry) error { return nil }
@@ -42,15 +51,6 @@ func (f fakeTenants) GetActiveByID(c.Context, uuid.UUID) (*models.ServiceProvide
 	return f.sp, nil
 }
 
-type fakeStatuses map[string]int16
-
-func (f fakeStatuses) IDByName(_ c.Context, name string) (int16, error) {
-	if id, ok := f[name]; ok {
-		return id, nil
-	}
-	return 0, errors.New("unknown status " + name)
-}
-
 type fakeUsers struct{ taken bool }
 
 func (f fakeUsers) PhoneExists(c.Context, uuid.UUID, string) (bool, error) { return f.taken, nil }
@@ -58,6 +58,21 @@ func (f fakeUsers) PhoneExists(c.Context, uuid.UUID, string) (bool, error) { ret
 type fakeDevices struct {
 	registered []models.Device
 	err        error
+	// pending is what GetPending finds (matched on the client device id).
+	pending  *models.Device
+	getErr   error
+	lookedUp []string
+}
+
+func (f *fakeDevices) GetPending(_ c.Context, _ uuid.UUID, clientDeviceID string) (*models.Device, error) {
+	f.lookedUp = append(f.lookedUp, clientDeviceID)
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	if f.pending == nil || f.pending.ClientDeviceID != clientDeviceID {
+		return nil, nil
+	}
+	return f.pending, nil
 }
 
 func (f *fakeDevices) RegisterPending(_ c.Context, spID uuid.UUID, info models.Device) (*models.Device, error) {
@@ -76,6 +91,25 @@ type fakeOTPs struct {
 	issueErr   error
 	reserveErr error
 	reserved   []string
+
+	verifyRes     *VerifiedOTP
+	verifyErr     error
+	verifyCalls   []verifyCall
+	revokedTokens []string
+}
+
+type verifyCall struct {
+	purpose, recipient, code string
+	spID, deviceID           uuid.UUID
+}
+
+func (f *fakeOTPs) Verify(_ c.Context, purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID, code string) (*VerifiedOTP, error) {
+	f.verifyCalls = append(f.verifyCalls, verifyCall{purpose: purpose, recipient: recipient, code: code, spID: spID, deviceID: deviceID})
+	return f.verifyRes, f.verifyErr
+}
+
+func (f *fakeOTPs) RevokeVerifiedQuietly(_ c.Context, _ string, _ uuid.UUID, _ string, token string) {
+	f.revokedTokens = append(f.revokedTokens, token)
 }
 
 func (f *fakeOTPs) Reserve(_ c.Context, _ string, _ uuid.UUID, recipient string) error {
@@ -158,16 +192,15 @@ func (h *registrationHarness) ctx() c.Context {
 	return c.NewContext(context.Background()).WithServiceProviderID(h.tenant).WithDeviceMetaData(testDevice).WithSession("test")
 }
 
-func wantAppError(t *testing.T, err error, want models.ResponseCode) *models.AppError {
+func wantAppError(t *testing.T, err error, want models.ResponseCode) {
 	t.Helper()
 	appErr, ok := models.AsAppError(err)
 	if !ok || appErr.Code != want.Code {
 		t.Fatalf("want code %d (%s), got %v", want.Code, want.Message, err)
 	}
-	return appErr
 }
 
-var testDevice = models.DeviceFilters{DeviceID: "device-abc", DeviceType: "MOBILE_ANDROID", OSName: "Android"}
+var testDevice = models.DeviceHeaders{ClientDeviceID: "device-abc", DeviceType: "MOBILE_ANDROID", OSName: "Android"}
 
 // ---- tests ---------------------------------------------------------------
 
@@ -265,7 +298,8 @@ func TestRequestOTP_RateLimitPassesThrough(t *testing.T) {
 	h := newRegistrationHarness(true)
 	h.otps.reserveErr = models.NewAppError(models.CodeOTPResendCooldown).WithRetryAfter(40 * time.Second)
 	_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
-	if wantAppError(t, err, models.CodeOTPResendCooldown).RetryAfter != 40*time.Second {
+	wantAppError(t, err, models.CodeOTPResendCooldown)
+	if appErr, _ := models.AsAppError(err); appErr.RetryAfter != 40*time.Second {
 		t.Fatal("retry-after must be preserved")
 	}
 	if len(h.audit.entries) != 0 {
@@ -283,11 +317,11 @@ func TestRequestOTP_RegistersPendingDeviceAndHoldsOTPAgainstIt(t *testing.T) {
 		t.Fatalf("want one device registered, got %d", len(h.devices.registered))
 	}
 	d := h.devices.registered[0]
-	if d.DeviceUUID != "device-abc" || d.DeviceType != "MOBILE_ANDROID" || d.OSName == nil || *d.OSName != "Android" ||
+	if d.ClientDeviceID != "device-abc" || d.DeviceType != "MOBILE_ANDROID" || d.OSName == nil || *d.OSName != "Android" ||
 		d.DeviceName != nil || d.IPAddress == nil || d.UserAgent == nil || *d.UserAgent != "app/1.0" || d.ServiceProviderID != h.tenant {
 		t.Fatalf("unexpected device %+v", d)
 	}
-	if res.DeviceID != d.ID || len(h.otps.devices) != 1 || h.otps.devices[0] != d.ID {
+	if res.DeviceRecordID != d.ID || len(h.otps.devices) != 1 || h.otps.devices[0] != d.ID {
 		t.Fatal("the OTP must be held against the registered device and its id returned")
 	}
 	if e := h.audit.entries[0]; e.ResourceType != "device" || e.ResourceID == nil || *e.ResourceID != d.ID {
@@ -362,7 +396,14 @@ func TestRequestOTP_ReservationReleasedOnlyOnInternalFailure(t *testing.T) {
 }
 
 func TestMaskPhone(t *testing.T) {
-	if got := utils.MaskPhone("+923001234567"); got != "+92******4567" {
-		t.Fatalf("got %q", got)
+	for in, want := range map[string]string{
+		"+923001234567": "+92******4567",
+		"+12345678":     "+12**5678",
+		"+123456":       "****", // too short to keep both ends without revealing it all
+		"":              "****",
+	} {
+		if got := utils.MaskPhone(in); got != want {
+			t.Fatalf("MaskPhone(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

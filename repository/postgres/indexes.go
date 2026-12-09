@@ -55,10 +55,10 @@ var secondaryIndexes = []indexSpec{
 	// device: the ON CONFLICT target of DeviceService.RegisterPending.
 	{
 		Name: "uq_devices_pending_device",
-		SQL:  `CREATE UNIQUE INDEX uq_devices_pending_device ON devices (service_provider_id, device_uuid) WHERE user_id IS NULL`,
+		SQL:  `CREATE UNIQUE INDEX uq_devices_pending_device ON devices (service_provider_id, client_device_id) WHERE user_id IS NULL`,
 		Before: `DELETE FROM devices d USING devices k
 WHERE d.user_id IS NULL AND k.user_id IS NULL
-  AND d.service_provider_id = k.service_provider_id AND d.device_uuid = k.device_uuid
+  AND d.service_provider_id = k.service_provider_id AND d.client_device_id = k.client_device_id
   AND (COALESCE(d.last_seen_at, d.created_at), d.id) < (COALESCE(k.last_seen_at, k.created_at), k.id)`,
 	},
 

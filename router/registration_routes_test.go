@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
+	"ofc-user-service/conf"
 	c "ofc-user-service/context"
 	"ofc-user-service/handlers"
 	"ofc-user-service/models"
@@ -26,11 +27,21 @@ type fakeRegistration struct {
 	gotIn  service.RequestOTPInput
 	res    *service.RequestOTPResult
 	err    error
+
+	confirmCalled bool
+	gotConfirm    service.ConfirmOtpInput
+	confirmRes    *service.ConfirmOtpResponse
+	confirmErr    error
 }
 
 func (f *fakeRegistration) RequestOTP(ctx c.Context, in service.RequestOTPInput) (*service.RequestOTPResult, error) {
 	f.called, f.gotCtx, f.gotIn = true, ctx, in
 	return f.res, f.err
+}
+
+func (f *fakeRegistration) ConfirmRegistration(ctx c.Context, in service.ConfirmOtpInput) (*service.ConfirmOtpResponse, error) {
+	f.confirmCalled, f.gotCtx, f.gotConfirm = true, ctx, in
+	return f.confirmRes, f.confirmErr
 }
 
 // newTestAPI wires the registration routes exactly like New does, with a
@@ -40,13 +51,22 @@ func newTestAPI(t *testing.T, reg *fakeRegistration) http.Handler {
 	mr := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	return newAPI(service.NewAuthService(client, 5*time.Minute), handlers.NewRegistrationHandler(reg))
+	return newAPI(service.NewAuthService(client, 5*time.Minute), handlers.NewRegistrationHandler(reg, testConfig))
 }
 
-// post sends a request with fresh, valid guard headers.
+// testConfig is the configuration the handlers see in route tests.
+var testConfig = &conf.Config{OTP: conf.OTPConfig{Length: 6}}
+
+// post sends a register-request with fresh, valid guard headers.
 func post(t *testing.T, api http.Handler, tenant, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/users/register-request", strings.NewReader(body))
+	return postTo(t, api, "/v1/users/register-request", tenant, body)
+}
+
+// postTo sends a POST to path with fresh, valid guard and device headers.
+func postTo(t *testing.T, api http.Handler, path, tenant, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set(service.HeaderRequestID, uuid.NewString())
 	req.Header.Set(service.HeaderTimestamp, strconv.FormatInt(time.Now().Unix(), 10))
 	if tenant != "" {
@@ -89,8 +109,7 @@ func wantCode(t *testing.T, rec *httptest.ResponseRecorder, status int, rc model
 func TestRegisterRequest_Created(t *testing.T) {
 	code := "123456"
 	tenant := uuid.New()
-	deviceID := uuid.New()
-	reg := &fakeRegistration{res: &service.RequestOTPResult{DeviceID: deviceID, ExpiresAt: time.Now(), ResendAfter: time.Minute, Code: &code}}
+	reg := &fakeRegistration{res: &service.RequestOTPResult{DeviceRecordID: uuid.New(), ExpiresAt: time.Now(), ResendAfter: time.Minute, Code: &code}}
 
 	rec := post(t, newTestAPI(t, reg), tenant.String(), `{"phone_number":"+923001234567"}`)
 
@@ -99,7 +118,7 @@ func TestRegisterRequest_Created(t *testing.T) {
 	}
 	body := envelope(t, rec)
 	data := body["data"].(map[string]any)
-	if int(body["code"].(float64)) != models.CodeSuccess.Code || body["message"] != models.CodeSuccess.Message || data["otp"] != "123456" || data["device_id"] != deviceID.String() || data["resend_after_seconds"].(float64) != 60 {
+	if int(body["code"].(float64)) != models.CodeSuccess.Code || body["message"] != models.CodeSuccess.Message || data["otp"] != "123456" || data["device_id"] != nil || data["resend_after_seconds"].(float64) != 60 {
 		t.Fatalf("unexpected body %v", body)
 	}
 	if rec.Header().Get("Cache-Control") != "no-store" {
@@ -111,7 +130,7 @@ func TestRegisterRequest_Created(t *testing.T) {
 	if reg.gotCtx.Session() != rec.Header().Get(service.HeaderRequestID) {
 		t.Fatal("request id not passed as the session id")
 	}
-	if d := reg.gotCtx.DeviceMetaData(); d == nil || *d != (models.DeviceFilters{DeviceID: "device-abc", DeviceType: "MOBILE_ANDROID", OSName: "Android"}) {
+	if d := reg.gotCtx.DeviceMetaData(); d == nil || *d != (models.DeviceHeaders{ClientDeviceID: "device-abc", DeviceType: "MOBILE_ANDROID", OSName: "Android"}) {
 		t.Fatalf("device not passed in the context: %+v", d)
 	}
 	if reg.gotIn.PhoneNumber != "+923001234567" || reg.gotIn.IPAddress == "" {

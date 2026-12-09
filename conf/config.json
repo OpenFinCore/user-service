@@ -5,7 +5,7 @@
     "name": "ofc-user-service.log",
     "maxSize": 50,
     "rotationtime": 1440,
-    "secretKeys": ["password", "password_hash", "token_hash", "otp", "code_hash"],
+    "secretKeys": ["password", "password_hash", "token_hash", "otp", "code_hash", "token"],
     "encoderConfig": {
       "messageKey": "message",
       "levelKey": "level",
@@ -48,7 +48,9 @@
   },
   "rateLimits": {
     "register-request:ip": { "limit": 60, "windowSeconds": 3600 },
-    "register-request:device": { "limit": 10, "windowSeconds": 3600 }
+    "register-request:device": { "limit": 10, "windowSeconds": 3600 },
+    "register-confirm:ip": { "limit": 60, "windowSeconds": 3600 },
+    "register-confirm:device": { "limit": 10, "windowSeconds": 1800 }
   },
   "devTenant": {
     "id": "d0d0d0d0-0000-4000-8000-000000000001",
@@ -63,6 +65,7 @@
     "resendCooldownSeconds": 60,
     "maxRequestsPerHour": 5,
     "maxVerifyAttempts": 5,
+    "verifiedRegisterationTokenTtlSeconds": 900,
     "hashSecret": "dev-only-otp-hash-secret-change-me"
   },
   "stage": "development"
