@@ -51,7 +51,6 @@ func (h *RegistrationHandler) RequestOTP(w http.ResponseWriter, r *http.Request)
 
 	w.Header().Set("Cache-Control", "no-store")
 	service.WriteSuccess(w, http.StatusCreated, models.RequestOTPResponse{
-		DeviceID:           res.DeviceID,
 		ExpiresAt:          res.ExpiresAt,
 		ResendAfterSeconds: int(res.ResendAfter.Seconds()),
 		OTP:                res.Code,
@@ -59,14 +58,14 @@ func (h *RegistrationHandler) RequestOTP(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *RegistrationHandler) ConfirmRegistration(w http.ResponseWriter, r *http.Request) {
-	var req models.RequestOTPRequest
+	var req models.ConfirmOTPRequest
 	if err := service.DecodeJSON(w, r, &req); err != nil {
 		service.WriteError(w, r, err)
 		return
 	}
 
 	req.PhoneNumber = utils.NormalizePhone(req.PhoneNumber)
-	if err := req.ValidatePhoneAndOtp(h.config.OTP.Length); err != nil {
+	if err := req.Validate(h.config.OTP.Length); err != nil {
 		service.WriteError(w, r, err)
 		return
 	}
@@ -75,7 +74,7 @@ func (h *RegistrationHandler) ConfirmRegistration(w http.ResponseWriter, r *http
 	// middleware (RequireTenant, RequireDevice).
 	res, err := h.registration.ConfirmRegistration(service.AppContext(r), service.ConfirmOtpInput{
 		PhoneNumber: req.PhoneNumber,
-		OTP:         req.Otp,
+		OTP:         req.OTP,
 		IPAddress:   service.ClientIP(r),
 		UserAgent:   r.UserAgent(),
 	})
@@ -85,8 +84,8 @@ func (h *RegistrationHandler) ConfirmRegistration(w http.ResponseWriter, r *http
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	service.WriteSuccess(w, http.StatusCreated, models.ConfirmOTPResponse{
-		ExpiresAt: res.ExpiresAt,
-		// Token:     res.Token,
+	service.WriteSuccess(w, http.StatusOK, models.ConfirmOTPResponse{
+		RegistrationToken: res.RegistrationToken,
+		ExpiresAt:         res.ExpiresAt,
 	})
 }

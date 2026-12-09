@@ -20,82 +20,43 @@ func NewDeviceService(store repository.Store, statuses *DeviceStatusService) *De
 	return &DeviceService{CRUDService: NewCRUDService[models.Device](store), statuses: statuses}
 }
 
-func (s *DeviceService) GetDevice(
-	ctx c.Context,
-	device *models.DeviceFilters,
-) (*models.Device, error) {
-
-	db := repository.DBFrom(ctx, s.store)
-
-	if device == nil {
-		return nil, nil
-	}
-
-	filters := []repository.Filter{}
-
-	if device.DeviceID != "" {
-		filters = append(filters,
-			repository.Eq("device_uuid", device.DeviceID),
-		)
-	}
-
-	if device.DeviceName != "" {
-		filters = append(filters,
-			repository.Eq("device_name", device.DeviceName),
-		)
-	}
-
-	if device.DeviceType != "" {
-		filters = append(filters,
-			repository.Eq("device_type", device.DeviceType),
-		)
-	}
-
-	if device.OSName != "" {
-		filters = append(filters,
-			repository.Eq("os_name", device.OSName),
-		)
-	}
-
-	if device.OSVersion != "" {
-		filters = append(filters,
-			repository.Eq("os_version", device.OSVersion),
-		)
-	}
-
-	if device.AppVersion != "" {
-		filters = append(filters,
-			repository.Eq("app_version", device.AppVersion),
-		)
-	}
-
-	result, err := repository.Get[models.Device](
-		db,
-		repository.QueryOptions{
-			Filters: filters,
-		},
-	)
+// GetPending returns the tenant's PENDING_VERIFICATION device (no user yet)
+// with this client device id, or nil if there is none. A blocked or revoked
+// device is also nil: callers answer it like an unknown device, so the
+// response doesn't reveal which devices exist or their status. Must run
+// inside RunInTx: devices is tenant-scoped by row-level security. Served by
+// the partial unique index uq_devices_pending_device.
+func (s *DeviceService) GetPending(ctx c.Context, spID uuid.UUID, clientDeviceID string) (*models.Device, error) {
+	pendingID, err := s.statuses.IDByName(ctx, models.DeviceStatusPendingVerification)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("device: resolving status: %w", err)
 	}
-
-	return result, nil
+	device, err := s.Get(ctx, repository.QueryOptions{Filters: []repository.Filter{
+		repository.Eq("service_provider_id", spID),
+		repository.Eq("client_device_id", clientDeviceID),
+		repository.IsNull("user_id"),
+		repository.Eq("status_id", pendingID),
+	}})
+	if err != nil {
+		return nil, fmt.Errorf("device: loading pending device: %w", err)
+	}
+	return device, nil
 }
 
 // upsertPendingDeviceSQL inserts a pending device or refreshes the existing
 // pending row for the same tenant + device uuid, in one atomic statement.
 // The conflict target is the partial unique index uq_devices_pending_device
-// (service_provider_id, device_uuid) WHERE user_id IS NULL, so concurrent
+// (service_provider_id, client_device_id) WHERE user_id IS NULL, so concurrent
 // requests from one device can never create duplicate rows. A pending row
 // in any other status (BLOCKED, REVOKED) is left alone and no id is
 // returned: such a device must not be revived by asking for a new code.
 const upsertPendingDeviceSQL = `
 INSERT INTO devices (
-    service_provider_id, user_id, device_uuid, device_name, device_type,
+    service_provider_id, user_id, client_device_id, device_name, device_type,
     os_name, os_version, app_version, ip_address, user_agent,
     is_trusted, status_id, last_seen_at
 ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?::inet, ?, FALSE, ?, ?)
-ON CONFLICT (service_provider_id, device_uuid) WHERE user_id IS NULL
+ON CONFLICT (service_provider_id, client_device_id) WHERE user_id IS NULL
 DO UPDATE SET
     device_name  = EXCLUDED.device_name,
     device_type  = EXCLUDED.device_type,
@@ -117,8 +78,8 @@ RETURNING id`
 // It returns CodeDeviceNotAllowed when the device's pending row exists but
 // is no longer PENDING_VERIFICATION (blocked or revoked).
 func (s *DeviceService) RegisterPending(ctx c.Context, spID uuid.UUID, info models.Device) (*models.Device, error) {
-	if info.DeviceUUID == "" {
-		return nil, models.ErrDeviceUUIDRequired
+	if info.ClientDeviceID == "" {
+		return nil, models.ErrClientDeviceIDRequired
 	}
 	if info.DeviceType == "" {
 		return nil, models.ErrDeviceTypeRequired
@@ -129,16 +90,11 @@ func (s *DeviceService) RegisterPending(ctx c.Context, spID uuid.UUID, info mode
 	}
 
 	now := time.Now().UTC()
-	var ip *string
-	if info.IPAddress != nil {
-		v := info.IPAddress.String()
-		ip = &v
-	}
 
 	var ids []uuid.UUID
 	err = repository.DBFrom(ctx, s.store).Raw(upsertPendingDeviceSQL,
-		spID, info.DeviceUUID, info.DeviceName, info.DeviceType,
-		info.OSName, info.OSVersion, info.AppVersion, ip, info.UserAgent,
+		spID, info.ClientDeviceID, info.DeviceName, info.DeviceType,
+		info.OSName, info.OSVersion, info.AppVersion, info.IPAddress, info.UserAgent,
 		pendingID, now,
 	).Scan(&ids).Error
 	if err != nil {

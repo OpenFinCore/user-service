@@ -3,10 +3,25 @@ package postgres
 // preMigrationSQL creates the extensions and helper functions that GORM's
 // AutoMigrate cannot express and that later columns/triggers depend on
 // (gen_random_uuid(), the citext type, the updated_at trigger function and
-// the RLS helper function). It must run before AutoMigrate.
+// the RLS helper function), and renames columns, which AutoMigrate cannot
+// do (it would add the new column beside the old one). It must run before
+// AutoMigrate.
 const preMigrationSQL = `
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS citext;
+
+-- devices.device_uuid -> devices.client_device_id: it holds the client's own
+-- device identifier (any string), not a UUID. Idempotent; indexes that use
+-- the column follow the rename automatically.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'device_uuid')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'devices' AND column_name = 'client_device_id') THEN
+        ALTER TABLE devices RENAME COLUMN device_uuid TO client_device_id;
+    END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS TRIGGER
@@ -67,7 +82,7 @@ ON users(service_provider_id, lower(username))
 WHERE username IS NOT NULL AND deleted_at IS NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_devices_user_device
-ON devices(service_provider_id, user_id, device_uuid);
+ON devices(service_provider_id, user_id, client_device_id);
 
 -- Cross-table "same tenant" composite foreign keys: guarantee a child row's
 -- service_provider_id always matches the tenant of the row it points at.

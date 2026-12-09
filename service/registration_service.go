@@ -22,9 +22,9 @@ type RequestOTPInput struct {
 }
 
 type RequestOTPResult struct {
-	DeviceID    uuid.UUID
-	ExpiresAt   time.Time
-	ResendAfter time.Duration
+	DeviceRecordID uuid.UUID
+	ExpiresAt      time.Time
+	ResendAfter    time.Duration
 	// Code is the plain OTP. It is set ONLY in the development stage, where
 	// no SMS is sent; it is always nil otherwise.
 	Code *string
@@ -48,12 +48,15 @@ type (
 		PhoneExists(ctx c.Context, spID uuid.UUID, phone string) (bool, error)
 	}
 	registrationDevices interface {
+		GetPending(ctx c.Context, spID uuid.UUID, clientDeviceID string) (*models.Device, error)
 		RegisterPending(ctx c.Context, spID uuid.UUID, info models.Device) (*models.Device, error)
 	}
 	registrationOTPs interface {
 		Reserve(ctx c.Context, purpose string, spID uuid.UUID, recipient string) error
 		IssueReserved(ctx c.Context, purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID) (*IssuedOTP, error)
 		RevokeQuietly(ctx c.Context, purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID)
+		Verify(ctx c.Context, purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID, code string) (*VerifiedOTP, error)
+		RevokeVerifiedQuietly(ctx c.Context, purpose string, spID uuid.UUID, recipient, token string)
 	}
 	Audit interface {
 		RecordEvent(ctx c.Context, ev AuditEvent) error
@@ -172,7 +175,7 @@ func (s *RegistrationService) RequestOTP(ctx c.Context, in RequestOTPInput) (*Re
 		Action:       "registration.otp_requested",
 		ResourceType: "device",
 		ResourceID:   &device.ID,
-		Payload:      map[string]any{"phone_number": utils.MaskPhone(in.PhoneNumber), "channel": "SMS", "device_uuid": device.DeviceUUID},
+		Payload:      map[string]any{"phone_number": utils.MaskPhone(in.PhoneNumber), "channel": "SMS", "client_device_id": device.ClientDeviceID},
 		IPAddress:    in.IPAddress,
 		UserAgent:    in.UserAgent,
 	}); err != nil {
@@ -180,7 +183,7 @@ func (s *RegistrationService) RequestOTP(ctx c.Context, in RequestOTPInput) (*Re
 		return nil, err
 	}
 
-	result := &RequestOTPResult{DeviceID: device.ID, ExpiresAt: otp.ExpiresAt, ResendAfter: otp.ResendAfter}
+	result := &RequestOTPResult{DeviceRecordID: device.ID, ExpiresAt: otp.ExpiresAt, ResendAfter: otp.ResendAfter}
 
 	if s.devMode {
 		result.Code = &otp.Code
@@ -198,27 +201,105 @@ func (s *RegistrationService) RequestOTP(ctx c.Context, in RequestOTPInput) (*Re
 
 // deviceFromInput maps the request's device headers and caller details to
 // a devices row.
-func deviceFromInput(d models.DeviceFilters, in RequestOTPInput) models.Device {
+func deviceFromInput(d models.DeviceHeaders, in RequestOTPInput) models.Device {
 	return models.Device{
-		DeviceUUID: d.DeviceID,
-		DeviceType: d.DeviceType,
-		DeviceName: utils.OptionalString(d.DeviceName),
-		OSName:     utils.OptionalString(d.OSName),
-		OSVersion:  utils.OptionalString(d.OSVersion),
-		AppVersion: utils.OptionalString(d.AppVersion),
-		IPAddress:  utils.ParseIP(in.IPAddress),
-		UserAgent:  utils.OptionalString(utils.Truncate(strings.TrimSpace(in.UserAgent), 512)),
+		ClientDeviceID: d.ClientDeviceID,
+		DeviceType:     d.DeviceType,
+		DeviceName:     utils.OptionalString(d.DeviceName),
+		OSName:         utils.OptionalString(d.OSName),
+		OSVersion:      utils.OptionalString(d.OSVersion),
+		AppVersion:     utils.OptionalString(d.AppVersion),
+		IPAddress:      utils.IPString(in.IPAddress),
+		UserAgent:      utils.OptionalString(utils.Truncate(strings.TrimSpace(in.UserAgent), 512)),
 	}
 }
 
 type ConfirmOtpResponse struct {
-	ExpiresAt time.Time
-	// Token is the JWT for the newly registered user. It is set only in the
-	// final step of registration, after the user has been created.
-	Token *string
+	RegistrationToken string
+	ExpiresAt         time.Time
 }
 
 func (s *RegistrationService) ConfirmRegistration(ctx c.Context, in ConfirmOtpInput) (*ConfirmOtpResponse, error) {
+	spIDPtr := ctx.ServiceProviderID()
+	if spIDPtr == nil {
+		return nil, models.NewAppError(models.CodeServiceProviderHeaderRequired)
+	}
+	spID := *spIDPtr
+	deviceInfo := ctx.DeviceMetaData()
+	if deviceInfo == nil {
+		return nil, models.NewAppError(models.CodeDeviceIDHeaderRequired)
+	}
+	phone := utils.MaskPhone(in.PhoneNumber)
 
-	return nil, nil
+	var (
+		device   *models.Device
+		verified *VerifiedOTP
+		rejected *models.AppError
+	)
+	err := repository.RunInTx(ctx, s.store, func(ctx c.Context) error {
+		d, err := s.devices.GetPending(ctx, spID, deviceInfo.ClientDeviceID)
+		if err != nil {
+			return fmt.Errorf("registration: loading device: %w", err)
+		}
+		if d == nil {
+			return models.NewAppError(models.CodeInvalidOTP)
+		}
+		device = d
+
+		// The code is held against devices.id (not the X-Device-ID header).
+		v, err := s.otps.Verify(ctx, OTPPurposeRegistration, spID, in.PhoneNumber, d.ID, in.OTP)
+		if appErr, ok := models.AsAppError(err); ok {
+			rejected = appErr
+			if err := s.audit.RecordEvent(ctx, confirmAuditEvent("registration.otp_failed", d, in, phone, appErr.Code)); err != nil {
+				logger.LogError(ctx.Session(), fmt.Errorf("registration: recording failed attempt: %w", err))
+				return appErr // nothing else to keep: roll back
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		verified = v
+		if err := s.audit.RecordEvent(ctx, confirmAuditEvent("registration.otp_verified", d, in, phone, 0)); err != nil {
+			return fmt.Errorf("registration: recording audit: %w", err)
+		}
+		return nil
+	})
+
+	switch {
+	case rejected != nil:
+		if _, isAppErr := models.AsAppError(err); err != nil && !isAppErr {
+			logger.LogError(ctx.Session(), fmt.Errorf("registration: committing failed attempt: %w", err))
+		}
+		logger.LogInfo(fmt.Sprintf("registration confirm rejected for %s, client device %q: code %d", phone, deviceInfo.ClientDeviceID, rejected.Code), ctx.Session())
+		return nil, rejected
+	case err != nil:
+		if verified != nil {
+			s.otps.RevokeVerifiedQuietly(ctx, OTPPurposeRegistration, spID, in.PhoneNumber, verified.Token)
+		}
+		if appErr, ok := models.AsAppError(err); ok {
+			logger.LogInfo(fmt.Sprintf("registration confirm rejected for %s, client device %q: no pending device (code %d)", phone, deviceInfo.ClientDeviceID, appErr.Code), ctx.Session())
+		}
+		return nil, err
+	}
+
+	logger.LogInfo(fmt.Sprintf("registration otp verified for %s, client device %q", phone, device.ClientDeviceID), ctx.Session())
+	return &ConfirmOtpResponse{RegistrationToken: verified.Token, ExpiresAt: verified.ExpiresAt}, nil
+}
+
+// confirmAuditEvent is the audit row for a confirm attempt; reason is the
+// response code of a failed attempt, 0 on success.
+func confirmAuditEvent(action string, device *models.Device, in ConfirmOtpInput, maskedPhone string, reason int) AuditEvent {
+	payload := map[string]any{"phone_number": maskedPhone, "client_device_id": device.ClientDeviceID}
+	if reason != 0 {
+		payload["reason"] = reason
+	}
+	return AuditEvent{
+		Action:       action,
+		ResourceType: "device",
+		ResourceID:   &device.ID,
+		Payload:      payload,
+		IPAddress:    in.IPAddress,
+		UserAgent:    in.UserAgent,
+	}
 }

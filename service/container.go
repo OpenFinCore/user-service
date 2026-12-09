@@ -121,6 +121,7 @@ func NewServiceContainer() *Container {
 		ResendCooldown:     time.Duration(config.OTP.ResendCooldownSeconds) * time.Second,
 		MaxRequestsPerHour: config.OTP.MaxRequestsPerHour,
 		MaxVerifyAttempts:  config.OTP.MaxVerifyAttempts,
+		VerifiedTokenTTL:   time.Duration(config.OTP.VerifiedRegisterationTokenTtlSeconds) * time.Second,
 	})
 	container.Registration = NewRegistrationService(
 		store,

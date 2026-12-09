@@ -1,14 +1,12 @@
 package models
 
 import (
+	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 type RequestOTPRequest struct {
 	PhoneNumber string `json:"phone_number" binding:"required"`
-	Otp         string `json:"otp,omitempty"`
 }
 
 func (s *RequestOTPRequest) ValidatePhone() error {
@@ -20,15 +18,20 @@ func (s *RequestOTPRequest) ValidatePhone() error {
 	}
 	return nil
 }
-func (s *RequestOTPRequest) ValidatePhoneAndOtp(otpLen int) error {
+
+type ConfirmOTPRequest struct {
+	RequestOTPRequest
+	OTP string `json:"otp"`
+}
+
+func (r *ConfirmOTPRequest) Validate(otpLen int) error {
+	if err := r.ValidatePhone(); err != nil {
+		return err
+	}
 	switch {
-	case s.PhoneNumber == "":
-		return NewAppError(CodePhoneNumberRequired)
-	case !E164.MatchString(s.PhoneNumber):
-		return NewAppError(CodePhoneNumberInvalid)
-	case s.Otp == "":
+	case r.OTP == "":
 		return NewAppError(CodeOtpRequired)
-	case len(s.Otp) != otpLen:
+	case len(r.OTP) != otpLen || strings.Trim(r.OTP, "0123456789") != "":
 		return NewAppError(CodeOtpInvalid)
 	}
 	return nil
@@ -37,14 +40,11 @@ func (s *RequestOTPRequest) ValidatePhoneAndOtp(otpLen int) error {
 type RequestOTPResponse struct {
 	ExpiresAt          time.Time `json:"expires_at"`
 	ResendAfterSeconds int       `json:"resend_after_seconds"`
-	// DeviceID is the devices row registered for this request (status
-	// PENDING_VERIFICATION); the OTP is held against it.
-	DeviceID uuid.UUID `json:"device_id"`
 	// OTP is present only in the development stage.
 	OTP *string `json:"otp,omitempty"`
 }
 
 type ConfirmOTPResponse struct {
-	ExpiresAt time.Time `json:"expires_at"`
-	Token     string    `json:"token"`
+	RegistrationToken string    `json:"token"`
+	ExpiresAt         time.Time `json:"expires_at"`
 }
