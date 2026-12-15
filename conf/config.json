@@ -50,7 +50,9 @@
     "register-request:ip": { "limit": 60, "windowSeconds": 3600 },
     "register-request:device": { "limit": 10, "windowSeconds": 3600 },
     "register-confirm:ip": { "limit": 60, "windowSeconds": 3600 },
-    "register-confirm:device": { "limit": 10, "windowSeconds": 1800 }
+    "register-confirm:device": { "limit": 10, "windowSeconds": 1800 },
+    "register:ip": { "limit": 60, "windowSeconds": 3600 },
+    "register:device": { "limit": 10, "windowSeconds": 1800 }
   },
   "devTenant": {
     "id": "d0d0d0d0-0000-4000-8000-000000000001",

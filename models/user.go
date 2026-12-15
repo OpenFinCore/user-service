@@ -2,7 +2,14 @@ package models
 
 import (
 	"net"
+	"net/mail"
+	"net/url"
+	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
+
+	"ofc-user-service/utils"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -66,3 +73,98 @@ type User struct {
 }
 
 func (User) TableName() string { return "users" }
+
+type InputUserRequest struct {
+	Token       string  `json:"token"`
+	PhoneNumber string  `json:"phone_number"`
+	Email       string  `json:"email"`
+	Username    *string `json:"username,omitempty"`
+	FirstName   *string `json:"first_name,omitempty"`
+	LastName    *string `json:"last_name,omitempty"`
+	ProfileURL  *string `json:"profile_url,omitempty"`
+}
+
+var (
+	validUsername = regexp.MustCompile(`^[A-Za-z0-9._-]{3,50}$`)
+)
+
+func (r *InputUserRequest) Normalize() {
+	r.Token = strings.TrimSpace(r.Token)
+	r.PhoneNumber = utils.NormalizePhone(r.PhoneNumber)
+	r.Email = strings.TrimSpace(r.Email)
+	r.Username = trimOptional(r.Username)
+	r.FirstName = trimOptional(r.FirstName)
+	r.LastName = trimOptional(r.LastName)
+	r.ProfileURL = trimOptional(r.ProfileURL)
+}
+
+func (r *InputUserRequest) Validate() error {
+	switch {
+	case r.Token == "":
+		return NewAppError(CodeRegistrationTokenRequired)
+	case r.PhoneNumber == "":
+		return NewAppError(CodePhoneNumberRequired)
+	case !utils.IsValidPhoneNumberFormat(r.PhoneNumber):
+		return NewAppError(CodePhoneNumberInvalid)
+	case !validEmail(r.Email):
+		return NewAppError(CodeInvalidEmail)
+	case r.Username != nil && !validUsername.MatchString(*r.Username):
+		return NewAppError(CodeInvalidUsername)
+	case r.FirstName != nil && utf8.RuneCountInString(*r.FirstName) > 100:
+		return NewAppError(CodeInvalidFirstName)
+	case r.LastName != nil && utf8.RuneCountInString(*r.LastName) > 100:
+		return NewAppError(CodeInvalidLastName)
+	case r.ProfileURL != nil && !validProfileURL(*r.ProfileURL):
+		return NewAppError(CodeInvalidProfileURL)
+	case r.Username == nil || len(*r.Username) == 0:
+		return NewAppError(CodeUsernameRequired)
+	case r.FirstName == nil || len(*r.FirstName) == 0:
+		return NewAppError(CodeInvalidFirstName)
+	case r.LastName == nil || len(*r.LastName) == 0:
+		return NewAppError(CodeInvalidLastName)
+	}
+	return nil
+}
+
+func (r *InputUserRequest) NewUser() *User {
+	phone := r.PhoneNumber
+	return &User{
+		Username:    r.Username,
+		Email:       r.Email,
+		PhoneNumber: &phone,
+		FirstName:   r.FirstName,
+		LastName:    r.LastName,
+		ProfileURL:  r.ProfileURL,
+	}
+}
+
+type RegisterUserResponse struct {
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func trimOptional(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	t := strings.TrimSpace(*s)
+	if t == "" {
+		return nil
+	}
+	return &t
+}
+
+func validEmail(email string) bool {
+	if email == "" || len(email) > 254 {
+		return false
+	}
+	addr, err := mail.ParseAddress(email)
+	return err == nil && addr.Address == email
+}
+
+func validProfileURL(raw string) bool {
+	if len(raw) > 500 {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}

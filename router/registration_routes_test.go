@@ -32,6 +32,16 @@ type fakeRegistration struct {
 	gotConfirm    service.ConfirmOtpInput
 	confirmRes    *service.ConfirmOtpResponse
 	confirmErr    error
+
+	registerCalled bool
+	gotRegister    service.RegisterInput
+	registerRes    *models.RegisterUserResponse
+	registerErr    error
+}
+
+func (f *fakeRegistration) Register(ctx c.Context, in service.RegisterInput) (*models.RegisterUserResponse, error) {
+	f.registerCalled, f.gotCtx, f.gotRegister = true, ctx, in
+	return f.registerRes, f.registerErr
 }
 
 func (f *fakeRegistration) RequestOTP(ctx c.Context, in service.RequestOTPInput) (*service.RequestOTPResult, error) {
@@ -51,7 +61,7 @@ func newTestAPI(t *testing.T, reg *fakeRegistration) http.Handler {
 	mr := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	return newAPI(service.NewAuthService(client, 5*time.Minute), handlers.NewRegistrationHandler(reg, testConfig))
+	return newAPI(service.NewAuthService(client, 5*time.Minute), Handler{Registration: handlers.NewRegistrationHandler(reg, testConfig)})
 }
 
 // testConfig is the configuration the handlers see in route tests.

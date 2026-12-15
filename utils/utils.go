@@ -5,6 +5,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -65,4 +66,18 @@ func Truncate(s string, max int) string {
 		return s[:max]
 	}
 	return s
+}
+
+// e164 matches an international phone number: "+", a non-zero country code
+// digit, then 7-14 more digits (15 digits max in total).
+var E164 = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+
+func IsValidPhoneNumberFormat(phone string) bool {
+	switch {
+	case phone == "":
+		return false
+	case !E164.MatchString(phone):
+		return false
+	}
+	return true
 }

@@ -274,17 +274,41 @@ Per phone: ≤ 5 codes/hour × ≤ 5 attempts/code = **≤ 25 guesses/hour** aga
 
 ---
 
-## 7. Step 3 — `POST /v1/users/register-complete` (planned)
+## 7. Step 3 — `POST /v1/users/register`
 
-Not built. Intended contract, so steps 1–2 stay compatible with it:
+Same headers as steps 1–2; `X-Device-ID` must be the device that confirmed the code. Rate limits `register:ip` (60 / 1 h) and `register:device` (10 / 30 min).
 
-1. Input: `phone_number` + `token` + profile fields (password, name, …) + the same device headers. **The phone is required**: the token key lives under the phone's hash tag.
-2. Atomically read-and-delete `otp:{REGISTRATION:<tenant>:<phone>}:verified:<sha256(token)>` (Lua `HGETALL` + `DEL`) → missing = invalid/expired/used.
-3. Check `purpose = REGISTRATION`, `sp_id` = header tenant, `recipient` = phone, and the pending device behind `X-Device-ID` has `id = device_id`.
-4. In one transaction: create user; link device (`user_id`), set it `ACTIVE`; audit `registration.completed`. A user may hold more than one valid token (verify, re-request, verify again): rely on the unique index `uq_users_active_phone` and map its violation to 2001, so only the first completion wins.
-5. Issue access/refresh tokens.
+```json
+// request
+{ "token": "<from register-confirm>", "phone_number": "+923001234567",
+  "email": "a@example.com", "password": "8-128 chars",
+  "username": "optional", "first_name": "optional", "last_name": "optional",
+  "profile_url": "optional https URL", "country_code": "optional ISO alpha-2, e.g. PK" }
 
-Update this section when it is built.
+// 201
+{ "code": 2000, "message": "Success", "data": { "user_id": "…" } }
+```
+
+### 7.1 Logic (`RegistrationService.Register`)
+
+1. Handler normalises (trim, phone canonicalised, country upper-cased) then validates shapes → 1100/1101/1104–1111.
+2. Redis `HGETALL` of `otp:{REGISTRATION:<tenant>:<phone>}:verified:<sha256(token)>` (`OTPService.GetVerified`); missing or purpose/tenant/phone mismatch → **2009**. Not consumed yet.
+3. Password hashed with argon2id (`utils.HashPassword`, PHC format) **outside** the transaction.
+4. One `RunInTx`:
+   - `ServiceProviderService.GetActiveByID` → nil = 2005 (tenant suspended after confirm).
+   - `DeviceService.GetPending` must return the device stored on the token → else 2009.
+   - `RoleService.GetActiveTenantRole(CUSTOMER)`, `UserTypeService.GetActiveTenantType(CUSTOMER)` — missing = tenant set-up error → 500. `UserStatusService` ACTIVE, `TwoFactorStatusService` DISABLED, optional `CountryService.GetActiveByAlpha2` → unknown = 1111.
+   - `UserService.CreateUser` with `phone_verified_at = now`. Unique-index violations map to **2001** phone, **2010** email, **2011** username.
+   - `DeviceService.ActivateForUser`: pending → ACTIVE, `user_id` set; no row updated → 2009.
+   - Audit `registration.completed` (resource `user`, actor = new user).
+   - `OTPService.ConsumeVerified` (atomic `DEL`) as the last step; 0 deleted → 2009 → rollback.
+5. Commit → 201 `user_id`.
+
+**Why consume last:** a rejection (email taken, bad country, …) rolls back without burning the token, so the client can fix the input and retry within the token TTL. Concurrent completions with one token: the unique phone index serialises the inserts and `DEL` lets exactly one commit. If the commit itself fails after the `DEL`, the token is lost and the user must verify again (rare; logged).
+
+**Tenant set-up:** every tenant needs an active `CUSTOMER` role and `CUSTOMER` user type (`models.RoleCustomer`, `models.UserTypeCustomer`). Development creates them for the dev tenant at startup; tenant onboarding must create them for real tenants.
+
+Not yet: issuing access/refresh tokens (needs the auth/session design).
 
 ---
 
@@ -472,6 +496,8 @@ Bottleneck: Postgres commit flushes (`WALWrite` / `WalSync` waits) on Docker Des
 | 2026-12-09 | Confirm unit + route + integration tests added (99 % statement coverage of the confirm path). |
 | 2026-12-09 | Confirm hardened: code consumption and token write are one Lua script; token key moved under the phone's hash tag (`otp:{…}:verified:<sha256>`); device lookup + audit in one transaction; token revoked if audit/commit fails; blocked/revoked devices answer 2007; `expires_at` never later than the real expiry. |
 | 2026-12-09 | Spec created. Steps 1–2 built: `register-request`, `register-confirm`. `devices.device_uuid` renamed to `client_device_id` (varchar); `devices.id` no longer returned to clients; OTP held against `devices.id`; confirm rate limits added; IP canonicalised before insert. |
+
+- 2026-12-12 — `POST /v1/users/register` (step 3): creates the user, activates the device, consumes the token; codes 1104–1111, 2009–2011.
 
 ### Open items
 

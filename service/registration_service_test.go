@@ -54,6 +54,7 @@ func (f fakeTenants) GetActiveByID(c.Context, uuid.UUID) (*models.ServiceProvide
 type fakeUsers struct{ taken bool }
 
 func (f fakeUsers) PhoneExists(c.Context, uuid.UUID, string) (bool, error) { return f.taken, nil }
+func (f fakeUsers) CreateUser(c.Context, *models.User) error               { return nil }
 
 type fakeDevices struct {
 	registered []models.Device
@@ -73,6 +74,10 @@ func (f *fakeDevices) GetPending(_ c.Context, _ uuid.UUID, clientDeviceID string
 		return nil, nil
 	}
 	return f.pending, nil
+}
+
+func (f *fakeDevices) ActivateForUser(c.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return true, nil
 }
 
 func (f *fakeDevices) RegisterPending(_ c.Context, spID uuid.UUID, info models.Device) (*models.Device, error) {
@@ -110,6 +115,14 @@ func (f *fakeOTPs) Verify(_ c.Context, purpose string, spID uuid.UUID, recipient
 
 func (f *fakeOTPs) RevokeVerifiedQuietly(_ c.Context, _ string, _ uuid.UUID, _ string, token string) {
 	f.revokedTokens = append(f.revokedTokens, token)
+}
+
+func (f *fakeOTPs) GetVerified(c.Context, string, uuid.UUID, string, string) (*VerifiedRecord, error) {
+	return nil, nil
+}
+
+func (f *fakeOTPs) ConsumeVerified(c.Context, string, uuid.UUID, string, string) (bool, error) {
+	return true, nil
 }
 
 func (f *fakeOTPs) Reserve(_ c.Context, _ string, _ uuid.UUID, recipient string) error {

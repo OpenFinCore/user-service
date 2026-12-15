@@ -43,6 +43,30 @@ func (s *DeviceService) GetPending(ctx c.Context, spID uuid.UUID, clientDeviceID
 	return device, nil
 }
 
+func (s *DeviceService) ActivateForUser(ctx c.Context, deviceID, userID uuid.UUID) (bool, error) {
+	pendingID, err := s.statuses.IDByName(ctx, models.DeviceStatusPendingVerification)
+	if err != nil {
+		return false, fmt.Errorf("device: resolving status: %w", err)
+	}
+	activeID, err := s.statuses.IDByName(ctx, models.DeviceStatusActive)
+	if err != nil {
+		return false, fmt.Errorf("device: resolving status: %w", err)
+	}
+	n, err := s.Update(ctx, repository.QueryOptions{Filters: []repository.Filter{
+		repository.Eq("id", deviceID),
+		repository.IsNull("user_id"),
+		repository.Eq("status_id", pendingID),
+	}}, map[string]interface{}{
+		"user_id":      userID,
+		"status_id":    activeID,
+		"last_seen_at": time.Now().UTC(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("device: activating: %w", err)
+	}
+	return n == 1, nil
+}
+
 // upsertPendingDeviceSQL inserts a pending device or refreshes the existing
 // pending row for the same tenant + device uuid, in one atomic statement.
 // The conflict target is the partial unique index uq_devices_pending_device

@@ -5,13 +5,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	c "ofc-user-service/context"
 	"ofc-user-service/logger"
 	"ofc-user-service/models"
 	"ofc-user-service/repository"
 	utils "ofc-user-service/utils"
+
+	"github.com/google/uuid"
+	"github.com/nyaruka/phonenumbers"
 )
 
 type RequestOTPInput struct {
@@ -46,10 +47,25 @@ type (
 	}
 	registrationUsers interface {
 		PhoneExists(ctx c.Context, spID uuid.UUID, phone string) (bool, error)
+		CreateUser(ctx c.Context, user *models.User) error
 	}
 	registrationDevices interface {
 		GetPending(ctx c.Context, spID uuid.UUID, clientDeviceID string) (*models.Device, error)
 		RegisterPending(ctx c.Context, spID uuid.UUID, info models.Device) (*models.Device, error)
+		ActivateForUser(ctx c.Context, deviceID, userID uuid.UUID) (bool, error)
+	}
+	registrationRoles interface {
+		GetActiveTenantRole(ctx c.Context, spID uuid.UUID, name string) (*models.Role, error)
+	}
+	registrationUserTypes interface {
+		GetActiveTenantType(ctx c.Context, spID uuid.UUID, name string) (*models.UserType, error)
+	}
+	registrationCountries interface {
+		GetActiveByAlpha2(ctx c.Context, code string) (*models.Country, error)
+	}
+	// statusResolver is any status lookup service (UserStatusService, ...).
+	statusResolver interface {
+		IDByName(ctx c.Context, name string) (int16, error)
 	}
 	registrationOTPs interface {
 		Reserve(ctx c.Context, purpose string, spID uuid.UUID, recipient string) error
@@ -57,6 +73,8 @@ type (
 		RevokeQuietly(ctx c.Context, purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID)
 		Verify(ctx c.Context, purpose string, spID uuid.UUID, recipient string, deviceID uuid.UUID, code string) (*VerifiedOTP, error)
 		RevokeVerifiedQuietly(ctx c.Context, purpose string, spID uuid.UUID, recipient, token string)
+		GetVerified(ctx c.Context, purpose string, spID uuid.UUID, recipient, token string) (*VerifiedRecord, error)
+		ConsumeVerified(ctx c.Context, purpose string, spID uuid.UUID, recipient, token string) (bool, error)
 	}
 	Audit interface {
 		RecordEvent(ctx c.Context, ev AuditEvent) error
@@ -68,13 +86,18 @@ type (
 // it (tenant checks on ServiceProviderService, audit on AuditLogService,
 // codes on OTPService, ...), linked in NewServiceContainer.
 type RegistrationService struct {
-	store            repository.Store
-	serviceProviders registrationTenants
-	users            registrationUsers
-	devices          registrationDevices
-	otps             registrationOTPs
-	audit            Audit
-	sms              SMSSender
+	store             repository.Store
+	serviceProviders  registrationTenants
+	users             registrationUsers
+	devices           registrationDevices
+	roles             registrationRoles
+	userTypes         registrationUserTypes
+	countries         registrationCountries
+	userStatuses      statusResolver
+	twoFactorStatuses statusResolver
+	otps              registrationOTPs
+	audit             Audit
+	sms               SMSSender
 	// devMode skips SMS delivery and returns the code in the result.
 	devMode bool
 }
@@ -84,20 +107,30 @@ func NewRegistrationService(
 	serviceProviders *ServiceProviderService,
 	users *UserService,
 	devices *DeviceService,
+	roles *RoleService,
+	userTypes *UserTypeService,
+	countries *CountryService,
+	userStatuses *UserStatusService,
+	twoFactorStatuses *TwoFactorStatusService,
 	otps *OTPService,
 	auditLogs *AuditLogService,
 	sms SMSSender,
 	devMode bool,
 ) *RegistrationService {
 	return &RegistrationService{
-		store:            store,
-		serviceProviders: serviceProviders,
-		users:            users,
-		devices:          devices,
-		otps:             otps,
-		audit:            auditLogs,
-		sms:              sms,
-		devMode:          devMode,
+		store:             store,
+		serviceProviders:  serviceProviders,
+		users:             users,
+		devices:           devices,
+		roles:             roles,
+		userTypes:         userTypes,
+		countries:         countries,
+		userStatuses:      userStatuses,
+		twoFactorStatuses: twoFactorStatuses,
+		otps:              otps,
+		audit:             auditLogs,
+		sms:               sms,
+		devMode:           devMode,
 	}
 }
 
@@ -302,4 +335,151 @@ func confirmAuditEvent(action string, device *models.Device, in ConfirmOtpInput,
 		IPAddress:    in.IPAddress,
 		UserAgent:    in.UserAgent,
 	}
+}
+
+type RegisterInput struct {
+	Request models.InputUserRequest
+	// IPAddress and UserAgent describe the caller, for the audit trail.
+	IPAddress string
+	UserAgent string
+}
+
+func (s *RegistrationService) Register(ctx c.Context, in RegisterInput) (*models.RegisterUserResponse, error) {
+	spIDPtr := ctx.ServiceProviderID()
+	if spIDPtr == nil {
+		return nil, models.NewAppError(models.CodeServiceProviderHeaderRequired)
+	}
+	spID := *spIDPtr
+	deviceInfo := ctx.DeviceMetaData()
+	if deviceInfo == nil {
+		return nil, models.NewAppError(models.CodeDeviceIDHeaderRequired)
+	}
+	req := in.Request
+	phone := utils.MaskPhone(req.PhoneNumber)
+	invalidToken := func(reason string) error {
+		logger.LogInfo(fmt.Sprintf("registration rejected for %s, client device %q: %s", phone, deviceInfo.ClientDeviceID, reason), ctx.Session())
+		return models.NewAppError(models.CodeInvalidRegistrationToken)
+	}
+
+	// Cheap Redis check before any hashing or database work.
+	rec, err := s.otps.GetVerified(ctx, OTPPurposeRegistration, spID, req.PhoneNumber, req.Token)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil || rec.Purpose != OTPPurposeRegistration || rec.SPID != spID || rec.Recipient != req.PhoneNumber {
+		return nil, invalidToken("unknown, expired or used token")
+	}
+
+	user := req.NewUser()
+	err = repository.RunInTx(ctx, s.store, func(ctx c.Context) error {
+		sp, err := s.serviceProviders.GetActiveByID(ctx, spID)
+		if err != nil {
+			return fmt.Errorf("registration: loading service provider: %w", err)
+		}
+		if sp == nil {
+			return models.NewAppError(models.CodeServiceProviderNotFound)
+		}
+
+		// The token is bound to the device that verified the code.
+		device, err := s.devices.GetPending(ctx, spID, deviceInfo.ClientDeviceID)
+		if err != nil {
+			return fmt.Errorf("registration: loading device: %w", err)
+		}
+		if device == nil || device.ID != rec.DeviceID {
+			return invalidToken("no pending device matching the token")
+		}
+
+		if err := s.fillUserReferences(ctx, spID, req, user); err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		user.ServiceProviderID = spID
+		user.PhoneVerifiedAt = &now
+
+		if err := s.users.CreateUser(ctx, user); err != nil {
+			return err
+		}
+		linked, err := s.devices.ActivateForUser(ctx, device.ID, user.ID)
+		if err != nil {
+			return fmt.Errorf("registration: activating device: %w", err)
+		}
+		if !linked {
+			return invalidToken("device is no longer pending")
+		}
+
+		if err := s.audit.RecordEvent(ctx.WithActorID(user.ID), AuditEvent{
+			Action:       "registration.completed",
+			ResourceType: "user",
+			ResourceID:   &user.ID,
+			Payload:      map[string]any{"phone_number": phone, "client_device_id": device.ClientDeviceID, "device_id": device.ID.String()},
+			IPAddress:    in.IPAddress,
+			UserAgent:    in.UserAgent,
+		}); err != nil {
+			return fmt.Errorf("registration: recording audit: %w", err)
+		}
+
+		consumed, err := s.otps.ConsumeVerified(ctx, OTPPurposeRegistration, spID, req.PhoneNumber, req.Token)
+		if err != nil {
+			return err
+		}
+		if !consumed {
+			return invalidToken("token used concurrently")
+		}
+		return nil
+	})
+	if err != nil {
+		if appErr, ok := models.AsAppError(err); ok && appErr.Kind == models.KindConflict {
+			logger.LogInfo(fmt.Sprintf("registration rejected for %s, client device %q: code %d", phone, deviceInfo.ClientDeviceID, appErr.Code), ctx.Session())
+		}
+		return nil, err
+	}
+
+	logger.LogInfo(fmt.Sprintf("registration completed for %s, user %s, client device %q", phone, user.ID, deviceInfo.ClientDeviceID), ctx.Session())
+	return &models.RegisterUserResponse{UserID: user.ID}, nil
+}
+
+func (s *RegistrationService) fillUserReferences(ctx c.Context, spID uuid.UUID, req models.InputUserRequest, user *models.User) error {
+	role, err := s.roles.GetActiveTenantRole(ctx, spID, models.RoleCustomer)
+	if err != nil {
+		return fmt.Errorf("registration: loading role: %w", err)
+	}
+	if role == nil {
+		return fmt.Errorf("registration: tenant %s has no active %s role", spID, models.RoleCustomer)
+	}
+	userType, err := s.userTypes.GetActiveTenantType(ctx, spID, models.UserTypeCustomer)
+	if err != nil {
+		return fmt.Errorf("registration: loading user type: %w", err)
+	}
+	if userType == nil {
+		return fmt.Errorf("registration: tenant %s has no active %s user type", spID, models.UserTypeCustomer)
+	}
+	statusID, err := s.userStatuses.IDByName(ctx, models.UserStatusActive)
+	if err != nil {
+		return fmt.Errorf("registration: resolving user status: %w", err)
+	}
+	twoFactorID, err := s.twoFactorStatuses.IDByName(ctx, models.TwoFactorStatusDisabled)
+	if err != nil {
+		return fmt.Errorf("registration: resolving two-factor status: %w", err)
+	}
+	phoneNumberParsed, err := phonenumbers.Parse(req.PhoneNumber, "ZZ")
+	if err != nil {
+		return fmt.Errorf("registration: parsing phone number: %w", err)
+	}
+	region := phonenumbers.GetRegionCodeForNumber(phoneNumberParsed)
+	if region != "" {
+		country, err := s.countries.GetActiveByAlpha2(ctx, region)
+		if err != nil {
+			return fmt.Errorf("registration: loading country: %w", err)
+		}
+		if country == nil {
+			return models.NewAppError(models.CodeInvalidCountryCode)
+		}
+		user.CountryID = &country.ID
+	}
+
+	user.RoleID = role.ID
+	user.UserTypeID = &userType.ID
+	user.StatusID = statusID
+	user.TwoFactorStatusID = twoFactorID
+	return nil
 }

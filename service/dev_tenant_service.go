@@ -80,3 +80,38 @@ func ensureDevTenant(s *DevTenantService) {
 		panic(err)
 	}
 }
+
+func ensureDevTenantDefaults(store repository.Store, roles *RoleService, userTypes *UserTypeService, spID uuid.UUID) {
+	ctx := c.NewContext(context.Background()).WithServiceProviderID(spID)
+	err := repository.RunInTx(ctx, store, func(ctx c.Context) error {
+		role, err := roles.GetActiveTenantRole(ctx, spID, models.RoleCustomer)
+		if err != nil {
+			return err
+		}
+		if role == nil {
+			if err := roles.Create(ctx, &models.Role{ServiceProviderID: &spID, Name: models.RoleCustomer, Label: "Customer", IsActive: true}); err != nil {
+				return fmt.Errorf("dev tenant: creating role: %w", err)
+			}
+			logger.LogInfo(fmt.Sprintf("development tenant: %s role created", models.RoleCustomer), "")
+		}
+
+		userType, err := userTypes.GetActiveTenantType(ctx, spID, models.UserTypeCustomer)
+		if err != nil {
+			return fmt.Errorf("dev tenant: loading user type: %w", err)
+		}
+		if userType == nil {
+			activeID, err := userTypes.statuses.IDByName(ctx, models.UserTypeStatusActive)
+			if err != nil {
+				return fmt.Errorf("dev tenant: resolving user type status: %w", err)
+			}
+			if err := userTypes.Create(ctx, &models.UserType{ServiceProviderID: &spID, Name: models.UserTypeCustomer, Label: "Customer", StatusID: activeID}); err != nil {
+				return fmt.Errorf("dev tenant: creating user type: %w", err)
+			}
+			logger.LogInfo(fmt.Sprintf("development tenant: %s user type created", models.UserTypeCustomer), "")
+		}
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+}

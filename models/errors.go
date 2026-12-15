@@ -57,6 +57,15 @@ var (
 	CodePhoneNumberInvalid            = ResponseCode{1101, KindValidation, "Phone Number must be in international format, e.g. +923001234567"}
 	CodeOtpRequired                   = ResponseCode{1102, KindValidation, "OTP is required"}
 	CodeOtpInvalid                    = ResponseCode{1103, KindValidation, "OTP must be exactly the configured number of digits"}
+	CodeInvalidUsername               = ResponseCode{1104, KindValidation, "Username must be 3-50 characters of letters, digits, '.', '_' or '-'"}
+	CodeInvalidEmail                  = ResponseCode{1105, KindValidation, "Email is required and must be a valid email address"}
+	CodeInvalidFirstName              = ResponseCode{1106, KindValidation, "First Name must be at most 100 characters"}
+	CodeInvalidLastName               = ResponseCode{1107, KindValidation, "Last Name must be at most 100 characters"}
+	CodeInvalidProfileURL             = ResponseCode{1108, KindValidation, "Profile URL must be an http(s) URL of at most 500 characters"}
+	CodeInvalidPassword               = ResponseCode{1109, KindValidation, "Password must be 8-128 characters"}
+	CodeRegistrationTokenRequired     = ResponseCode{1110, KindValidation, "Registration token is required"}
+	CodeInvalidCountryCode            = ResponseCode{1111, KindValidation, "Country Code must be an active ISO 3166-1 alpha-2 code, e.g. PK"}
+	CodeUsernameRequired              = ResponseCode{1112, KindValidation, "Username is required"}
 
 	CodeServiceProviderNotFound  = ResponseCode{2005, KindNotFound, "Service Provider not found"}
 	CodePhoneAlreadyRegistered   = ResponseCode{2001, KindConflict, "Phone Number is already registered"}
@@ -66,6 +75,9 @@ var (
 	CodeDeviceNotAllowed         = ResponseCode{2006, KindForbidden, "This device cannot be used to register"}
 	CodeInvalidOTP               = ResponseCode{2007, KindValidation, "Invalid or expired OTP"}
 	CodeTooManyFailedOTPAttempts = ResponseCode{2008, KindRateLimited, "Too many wrong attempts, please request a new code"}
+	CodeInvalidRegistrationToken = ResponseCode{2009, KindValidation, "Invalid or expired request"}
+	CodeEmailAlreadyRegistered   = ResponseCode{2010, KindConflict, "Email is already registered"}
+	CodeUsernameTaken            = ResponseCode{2011, KindConflict, "Username is already taken"}
 
 	CodeInternal           = ResponseCode{5000, KindInternal, "Internal server error"}
 	CodeServiceUnavailable = ResponseCode{5001, KindUnavailable, "Service temporarily unavailable, please try again later"}
