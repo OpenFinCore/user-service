@@ -66,9 +66,19 @@ const (
 	ServiceProviderStatusActive = "ACTIVE"
 
 	UserStatusActive = "ACTIVE"
+
+	UserTypeStatusActive = "ACTIVE"
+
+	TwoFactorStatusDisabled = "DISABLED"
+)
+
+const (
+	RoleCustomer     = "CUSTOMER"
+	UserTypeCustomer = "CUSTOMER"
 )
 
 // Seeded status names for devices. Status ids are assigned by the seeder
 const (
 	DeviceStatusPendingVerification = "PENDING_VERIFICATION"
+	DeviceStatusActive              = "ACTIVE"
 )

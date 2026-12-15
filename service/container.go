@@ -64,6 +64,7 @@ func NewServiceContainer() *Container {
 
 	serviceProviderStatuses := NewServiceProviderStatusService(store)
 	deviceStatuses := NewDeviceStatusService(store)
+	userTypeStatuses := NewUserTypeStatusService(store)
 
 	container := &Container{
 		Store:  store,
@@ -71,7 +72,7 @@ func NewServiceContainer() *Container {
 		Config: config,
 
 		ServiceProviderStatuses:    serviceProviderStatuses,
-		UserTypeStatuses:           NewUserTypeStatusService(store),
+		UserTypeStatuses:           userTypeStatuses,
 		TwoFactorStatuses:          NewTwoFactorStatusService(store),
 		UserStatuses:               NewUserStatusService(store),
 		DeviceStatuses:             deviceStatuses,
@@ -80,7 +81,7 @@ func NewServiceContainer() *Container {
 		PasswordResetTokenStatuses: NewPasswordResetTokenStatusService(store),
 
 		ServiceProviders: NewServiceProviderService(store, serviceProviderStatuses),
-		UserTypes:        NewUserTypeService(store),
+		UserTypes:        NewUserTypeService(store, userTypeStatuses),
 		Permissions:      NewPermissionService(store),
 		Roles:            NewRoleService(store),
 		RolePermissions:  NewRolePermissionService(store),
@@ -105,6 +106,7 @@ func NewServiceContainer() *Container {
 			panic(fmt.Errorf("devTenant.id must be a UUID: %w", err))
 		}
 		ensureDevTenant(NewDevTenantService(store, container.ServiceProviders, devTenantID, config.DevTenant.Name))
+		ensureDevTenantDefaults(store, container.Roles, container.UserTypes, devTenantID)
 	}
 
 	container.Redis = repository.SharedRedis()
@@ -128,6 +130,11 @@ func NewServiceContainer() *Container {
 		container.ServiceProviders,
 		container.Users,
 		container.Devices,
+		container.Roles,
+		container.UserTypes,
+		container.Countries,
+		container.UserStatuses,
+		container.TwoFactorStatuses,
 		container.OTPs,
 		container.AuditLogs,
 		UnconfiguredSMSSender{},

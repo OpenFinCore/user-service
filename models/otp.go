@@ -3,6 +3,8 @@ package models
 import (
 	"strings"
 	"time"
+
+	"ofc-user-service/utils"
 )
 
 type RequestOTPRequest struct {
@@ -13,7 +15,7 @@ func (s *RequestOTPRequest) ValidatePhone() error {
 	switch {
 	case s.PhoneNumber == "":
 		return NewAppError(CodePhoneNumberRequired)
-	case !E164.MatchString(s.PhoneNumber):
+	case !utils.IsValidPhoneNumberFormat(s.PhoneNumber):
 		return NewAppError(CodePhoneNumberInvalid)
 	}
 	return nil

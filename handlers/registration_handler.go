@@ -13,6 +13,7 @@ import (
 type registrationService interface {
 	RequestOTP(ctx c.Context, in service.RequestOTPInput) (*service.RequestOTPResult, error)
 	ConfirmRegistration(ctx c.Context, in service.ConfirmOtpInput) (*service.ConfirmOtpResponse, error)
+	Register(ctx c.Context, in service.RegisterInput) (*models.RegisterUserResponse, error)
 }
 
 type RegistrationHandler struct {
@@ -88,4 +89,33 @@ func (h *RegistrationHandler) ConfirmRegistration(w http.ResponseWriter, r *http
 		RegistrationToken: res.RegistrationToken,
 		ExpiresAt:         res.ExpiresAt,
 	})
+}
+
+func (h *RegistrationHandler) Register(w http.ResponseWriter, r *http.Request) {
+	var req models.InputUserRequest
+	if err := service.DecodeJSON(w, r, &req); err != nil {
+		service.WriteError(w, r, err)
+		return
+	}
+
+	req.Normalize()
+	if err := req.Validate(); err != nil {
+		service.WriteError(w, r, err)
+		return
+	}
+
+	// Tenant and device reach the service on AppContext, set by the route
+	// middleware (RequireTenant, RequireDevice).
+	res, err := h.registration.Register(service.AppContext(r), service.RegisterInput{
+		Request:   req,
+		IPAddress: service.ClientIP(r),
+		UserAgent: r.UserAgent(),
+	})
+	if err != nil {
+		service.WriteError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	service.WriteSuccess(w, http.StatusCreated, res)
 }

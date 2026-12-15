@@ -318,6 +318,39 @@ func (s *OTPService) RevokeVerifiedQuietly(ctx c.Context, purpose string, spID u
 	}
 }
 
+type VerifiedRecord struct {
+	Purpose   string
+	SPID      uuid.UUID
+	Recipient string
+	DeviceID  uuid.UUID
+}
+
+func (s *OTPService) GetVerified(ctx c.Context, purpose string, spID uuid.UUID, recipient, token string) (*VerifiedRecord, error) {
+	fields, err := s.redis.HGetAll(stdContext(ctx), s.verifiedTokenKey(purpose, spID, recipient, token)).Result()
+	if err != nil {
+		return nil, fmt.Errorf("otp: reading verified token: %w", err)
+	}
+	if len(fields) == 0 {
+		return nil, nil
+	}
+	rec := &VerifiedRecord{Purpose: fields["purpose"], Recipient: fields["recipient"]}
+	if rec.SPID, err = uuid.Parse(fields["sp_id"]); err != nil {
+		return nil, fmt.Errorf("otp: verified token has a bad sp_id: %w", err)
+	}
+	if rec.DeviceID, err = uuid.Parse(fields["device_id"]); err != nil {
+		return nil, fmt.Errorf("otp: verified token has a bad device_id: %w", err)
+	}
+	return rec, nil
+}
+
+func (s *OTPService) ConsumeVerified(ctx c.Context, purpose string, spID uuid.UUID, recipient, token string) (bool, error) {
+	n, err := s.redis.Del(stdContext(ctx), s.verifiedTokenKey(purpose, spID, recipient, token)).Result()
+	if err != nil {
+		return false, fmt.Errorf("otp: consuming verified token: %w", err)
+	}
+	return n == 1, nil
+}
+
 func (s *OTPService) verifiedTokenKey(purpose string, spID uuid.UUID, recipient, token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return otpTag(purpose, spID, recipient) + ":verified:" + hex.EncodeToString(sum[:])
