@@ -10,7 +10,7 @@ test:
 
 test-integration: export OFC_TEST_DATABASE_DSN = $(TEST_DSN)
 test-integration:
-	go test -count=1 -v ./service -run GetPending
+	go test -count=1 -v ./service -run 'GetPending|Integration'
 
 cover: export OFC_TEST_DATABASE_DSN = $(TEST_DSN)
 cover:
