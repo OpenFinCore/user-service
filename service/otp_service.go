@@ -25,6 +25,7 @@ import (
 // login, password reset, ...) apart for the same phone number.
 const (
 	OTPPurposeRegistration = "REGISTRATION"
+	OTPPurposePasswordLink = "PASSWORD_LINK"
 )
 
 // OTPPolicy bounds how codes are issued.

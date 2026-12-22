@@ -37,6 +37,37 @@ func OtpSMSText(code string, validFor time.Duration) string {
 	return fmt.Sprintf("Your verification code is %s. It expires in %d minutes. Do not share it with anyone.", code, minutes)
 }
 
+func SetPasswordSMSText(token string, link string, validFor time.Duration) string {
+	link = passwordLink(token, link)
+
+	minutes := int(math.Ceil(validFor.Minutes()))
+	if minutes < 1 {
+		minutes = 1
+	}
+	return fmt.Sprintf("Welcome! Set your password here: %s . The link expires in %d minutes. Do not share it with anyone.", link, minutes)
+}
+
+func ResetPasswordSMSText(token string, link string, validFor time.Duration) string {
+	link = passwordLink(token, link)
+
+	minutes := int(math.Ceil(validFor.Minutes()))
+	if minutes < 1 {
+		minutes = 1
+	}
+	return fmt.Sprintf("Set a new password here: %s . The link expires in %d minutes. If you didn't ask for it, ignore this message.", link, minutes)
+}
+
+func passwordLink(token string, url string) string {
+	if url == "" {
+		return token
+	}
+	sep := "?"
+	if strings.Contains(url, "?") {
+		sep = "&"
+	}
+	return url + sep + "token=" + strings.ReplaceAll(token, "+", "%2B")
+}
+
 func ParseIP(s string) *net.IP {
 	ip := net.ParseIP(s)
 	if ip == nil {

@@ -20,6 +20,7 @@ var catalog = []models.ResponseCode{
 	models.CodeInvalidProfileURL, models.CodeInvalidPassword, models.CodeRegistrationTokenRequired, models.CodeInvalidCountryCode,
 	models.CodeInvalidOTP, models.CodeTooManyFailedOTPAttempts, models.CodeInvalidRegistrationToken,
 	models.CodeEmailAlreadyRegistered, models.CodeUsernameTaken,
+	models.CodeUsernameRequired, models.CodePasswordTokenRequired, models.CodeInvalidPasswordToken,
 	models.CodeServiceProviderNotFound, models.CodePhoneAlreadyRegistered,
 	models.CodeOTPResendCooldown, models.CodeOTPHourlyLimit, models.CodeOTPDeliveryFailed, models.CodeDeviceNotAllowed,
 	models.CodeInternal, models.CodeServiceUnavailable,

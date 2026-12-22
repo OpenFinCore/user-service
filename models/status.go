@@ -82,3 +82,11 @@ const (
 	DeviceStatusPendingVerification = "PENDING_VERIFICATION"
 	DeviceStatusActive              = "ACTIVE"
 )
+
+// Seeded status names for password_reset_tokens (also used for the
+// set-password link sent after registration).
+const (
+	PasswordTokenStatusPending = "PENDING"
+	PasswordTokenStatusUsed    = "USED"
+	PasswordTokenStatusExpired = "EXPIRED"
+)

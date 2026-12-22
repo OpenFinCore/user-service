@@ -66,6 +66,7 @@ var (
 	CodeRegistrationTokenRequired     = ResponseCode{1110, KindValidation, "Registration token is required"}
 	CodeInvalidCountryCode            = ResponseCode{1111, KindValidation, "Country Code must be an active ISO 3166-1 alpha-2 code, e.g. PK"}
 	CodeUsernameRequired              = ResponseCode{1112, KindValidation, "Username is required"}
+	CodePasswordTokenRequired         = ResponseCode{1113, KindValidation, "Password token is required"}
 
 	CodeServiceProviderNotFound  = ResponseCode{2005, KindNotFound, "Service Provider not found"}
 	CodePhoneAlreadyRegistered   = ResponseCode{2001, KindConflict, "Phone Number is already registered"}
@@ -78,6 +79,7 @@ var (
 	CodeInvalidRegistrationToken = ResponseCode{2009, KindValidation, "Invalid or expired request"}
 	CodeEmailAlreadyRegistered   = ResponseCode{2010, KindConflict, "Email is already registered"}
 	CodeUsernameTaken            = ResponseCode{2011, KindConflict, "Username is already taken"}
+	CodeInvalidPasswordToken     = ResponseCode{2012, KindValidation, "Invalid or expired password link"}
 
 	CodeInternal           = ResponseCode{5000, KindInternal, "Internal server error"}
 	CodeServiceUnavailable = ResponseCode{5001, KindUnavailable, "Service temporarily unavailable, please try again later"}

@@ -31,14 +31,6 @@ func NewRefreshTokenService(store repository.Store) *RefreshTokenService {
 	return &RefreshTokenService{NewCRUDService[models.RefreshToken](store)}
 }
 
-type PasswordResetTokenService struct {
-	*CRUDService[models.PasswordResetToken]
-}
-
-func NewPasswordResetTokenService(store repository.Store) *PasswordResetTokenService {
-	return &PasswordResetTokenService{NewCRUDService[models.PasswordResetToken](store)}
-}
-
 type AuditLogService struct{ *CRUDService[models.AuditLog] }
 
 func NewAuditLogService(store repository.Store) *AuditLogService {
