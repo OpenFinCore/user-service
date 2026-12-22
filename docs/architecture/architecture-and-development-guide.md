@@ -312,15 +312,15 @@ Every tenant-scoped table has an RLS policy keyed on `current_service_provider_i
 
 | Range | Area | Kind → HTTP |
 | --- | --- | --- |
-| `0` | Success | 200 / 201 |
+| `2000` | Success | 200 / 201 / 202 |
 | `1000–1099` | Request & headers | VALIDATION → 400, CONFLICT → 409, NOT_FOUND → 404 |
 | `1100–1199` | Input fields | VALIDATION → 400 |
-| `2000–2099` | Registration | NOT_FOUND → 404, CONFLICT → 409, RATE_LIMITED → 429, UNAVAILABLE → 503 |
+| `2001–2099` | Registration & passwords | VALIDATION → 400, FORBIDDEN → 403, NOT_FOUND → 404, CONFLICT → 409, RATE_LIMITED → 429, UNAVAILABLE → 503 |
 | `5000–5099` | Server | INTERNAL → 500, UNAVAILABLE → 503 |
 
 | Code | HTTP | Message |
 | --- | --- | --- |
-| 0 | 200/201 | Success |
+| 2000 | 200/201/202 | Success |
 | 1000 | 400 | Service Provider Id Header is required |
 | 1001 | 400 | Service Provider Id Header must be a valid UUID |
 | 1002 | 400 | Request Id Header is required |
@@ -337,13 +337,33 @@ Every tenant-scoped table has an RLS policy keyed on `current_service_provider_i
 | 1013 | 400 | Device Type Header is required |
 | 1014 | 400 | Device Type Header must be one of MOBILE_IOS, MOBILE_ANDROID, WEB, DESKTOP, API_CLIENT |
 | 1015 | 400 | Device Name, OS Name, OS Version or App Version Header is too long |
+| 1016 | 429 | Too many requests, please try again later |
 | 1100 | 400 | Phone Number is required |
 | 1101 | 400 | Phone Number must be in international format, e.g. +923001234567 |
-| 2000 | 404 | Service Provider not found |
+| 1102 | 400 | OTP is required |
+| 1103 | 400 | OTP must be exactly the configured number of digits |
+| 1104 | 400 | Username must be 3-50 characters of letters, digits, '.', '_' or '-' |
+| 1105 | 400 | Email is required and must be a valid email address |
+| 1106 | 400 | First Name must be at most 100 characters |
+| 1107 | 400 | Last Name must be at most 100 characters |
+| 1108 | 400 | Profile URL must be an http(s) URL of at most 500 characters |
+| 1109 | 400 | Password must be 8-128 characters |
+| 1110 | 400 | Registration token is required |
+| 1111 | 400 | Country Code must be an active ISO 3166-1 alpha-2 code, e.g. PK |
+| 1112 | 400 | Username is required |
+| 1113 | 400 | Password token is required |
 | 2001 | 409 | Phone Number is already registered |
 | 2002 | 429 | Please wait before requesting another code |
 | 2003 | 429 | Too many codes requested for this Phone Number, try again later |
 | 2004 | 503 | Could not send the verification code, please try again later |
+| 2005 | 404 | Service Provider not found |
+| 2006 | 403 | This device cannot be used to register |
+| 2007 | 400 | Invalid or expired OTP |
+| 2008 | 429 | Too many wrong attempts, please request a new code |
+| 2009 | 400 | Invalid or expired request |
+| 2010 | 409 | Email is already registered |
+| 2011 | 409 | Username is already taken |
+| 2012 | 400 | Invalid or expired password link |
 | 5000 | 500 | Internal server error |
 | 5001 | 503 | Service temporarily unavailable, please try again later |
 
@@ -531,12 +551,15 @@ Built:
 - [x] Dedicated app DB role with RLS enforced; admin role only for migrations; index reconciliation; monthly audit partitions
 - [x] Readiness probe `GET /readyz` (Postgres + Redis); bounded pool, statement timeout, bounded startup retries
 - [x] Shared operations live on their owning services: `ServiceProviderService.GetActiveByID`/`CreateActive`, `AuditLogService.RecordEvent`, `OTPService.RevokeQuietly`
-- [x] Development stage auto-creates the dev tenant on startup (skipped if it exists)
+- [x] Development stage auto-creates the dev tenant on startup (skipped if it exists), with its CUSTOMER role and user type
+- [x] `POST /v1/users/register-confirm` (OTP verification, single-use registration token)
+- [x] `POST /v1/users/register` (passwordless user creation, device activation, set-password link)
+- [x] `POST /v1/users/set-password` and `POST /v1/users/forget-password` (single-use set-password links, argon2id)
 
 To do:
 
 - [ ] A real `SMSSender` provider (non-development stages return 503 until one is wired)
-- [ ] OTP verification endpoint (attempt counting is already stored per code)
+- [ ] Login and access/refresh tokens; admin-console onboarding (reuses set-password)
 - [ ] User authentication middleware (`AuthService.RequireUser`) and permission checks
 - [ ] Trusted-proxy handling for client IPs behind a load balancer
 - [ ] Rename `service/user-service.go` to `user_service.go`
