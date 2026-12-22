@@ -53,6 +53,7 @@ type Container struct {
 	Auth         *AuthService
 	OTPs         *OTPService
 	Registration *RegistrationService
+	Passwords    *PasswordService
 
 	Seeds SeedsService
 }
@@ -65,6 +66,7 @@ func NewServiceContainer() *Container {
 	serviceProviderStatuses := NewServiceProviderStatusService(store)
 	deviceStatuses := NewDeviceStatusService(store)
 	userTypeStatuses := NewUserTypeStatusService(store)
+	passwordTokenStatuses := NewPasswordResetTokenStatusService(store)
 
 	container := &Container{
 		Store:  store,
@@ -78,7 +80,7 @@ func NewServiceContainer() *Container {
 		DeviceStatuses:             deviceStatuses,
 		SessionStatuses:            NewSessionStatusService(store),
 		RefreshTokenStatuses:       NewRefreshTokenStatusService(store),
-		PasswordResetTokenStatuses: NewPasswordResetTokenStatusService(store),
+		PasswordResetTokenStatuses: passwordTokenStatuses,
 
 		ServiceProviders: NewServiceProviderService(store, serviceProviderStatuses),
 		UserTypes:        NewUserTypeService(store, userTypeStatuses),
@@ -91,7 +93,7 @@ func NewServiceContainer() *Container {
 		Devices:             NewDeviceService(store, deviceStatuses),
 		UserSessions:        NewUserSessionService(store),
 		RefreshTokens:       NewRefreshTokenService(store),
-		PasswordResetTokens: NewPasswordResetTokenService(store),
+		PasswordResetTokens: NewPasswordResetTokenService(store, passwordTokenStatuses),
 		AuditLogs:           NewAuditLogService(store),
 	}
 
@@ -135,10 +137,27 @@ func NewServiceContainer() *Container {
 		container.Countries,
 		container.UserStatuses,
 		container.TwoFactorStatuses,
+		container.PasswordResetTokens,
+		PasswordSetupPolicy{
+			TokenTTL: time.Duration(config.PasswordSetup.TokenTTLSeconds) * time.Second,
+			LinkURL:  config.PasswordSetup.LinkURL,
+		},
 		container.OTPs,
 		container.AuditLogs,
 		UnconfiguredSMSSender{},
-		config.IsDevelopment(),
+		config,
+	)
+
+	container.Passwords = NewPasswordService(
+		store,
+		container.ServiceProviders,
+		container.Users,
+		container.UserStatuses,
+		container.PasswordResetTokens,
+		container.OTPs,
+		container.AuditLogs,
+		UnconfiguredSMSSender{},
+		config,
 	)
 
 	if config.IsDevelopment() {

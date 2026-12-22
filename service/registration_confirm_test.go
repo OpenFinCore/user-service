@@ -23,7 +23,7 @@ const confirmPhone = "+923001234567"
 // newConfirmHarness has a pending device for testDevice and, unless the test
 // changes it, a Verify that succeeds.
 func newConfirmHarness() (*registrationHarness, *models.Device) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	device := &models.Device{ID: uuid.New(), ServiceProviderID: h.tenant, ClientDeviceID: testDevice.ClientDeviceID}
 	h.devices.pending = device
 	h.otps.verifyRes = &VerifiedOTP{Token: "tok", ExpiresAt: time.Now().Add(15 * time.Minute)}
