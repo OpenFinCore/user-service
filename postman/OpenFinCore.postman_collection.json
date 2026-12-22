@@ -1,0 +1,671 @@
+{
+  "info": {
+    "_postman_id": "76a6fbca-cab7-4061-ae56-3db547d6c8ac",
+    "name": "OpenFinCore",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "26799611"
+  },
+  "item": [
+    {
+      "name": "user-service",
+      "item": [
+        {
+          "name": "registeration",
+          "item": [
+            {
+              "name": "request",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.request.headers.upsert({key: 'X-TIMESTAMP', value: Math.floor(Date.now() / 1000).toString()});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "",
+                    "value": "",
+                    "disabled": true
+                  },
+                  {
+                    "key": "",
+                    "value": "",
+                    "disabled": true
+                  },
+                  {
+                    "key": "x-service-provider-id",
+                    "value": "{{service-provider-id}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"phone_number\" : \"+923028647427\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{url}}/v1/users/register-request",
+                  "host": [
+                    "{{url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "users",
+                    "register-request"
+                  ]
+                }
+              },
+              "response": [
+                {
+                  "name": "success",
+                  "originalRequest": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "",
+                        "value": "",
+                        "disabled": true
+                      },
+                      {
+                        "key": "",
+                        "value": "",
+                        "disabled": true
+                      },
+                      {
+                        "key": "x-service-provider-id",
+                        "value": "{{service-provider-id}}"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n    \"phone_number\" : \"+9203028647421\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "url": {
+                      "raw": "{{url}}/v1/users/register-request",
+                      "host": [
+                        "{{url}}"
+                      ],
+                      "path": [
+                        "v1",
+                        "users",
+                        "register-request"
+                      ]
+                    }
+                  },
+                  "status": "Created",
+                  "code": 201,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Cache-Control",
+                      "value": "no-store"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    },
+                    {
+                      "key": "X-Request-Id",
+                      "value": "281dbcc9-c5d8-43f7-aabc-35d778d4ad91"
+                    },
+                    {
+                      "key": "Date",
+                      "value": "Mon, 23 Nov 2026 06:59:43 GMT"
+                    },
+                    {
+                      "key": "Content-Length",
+                      "value": "178"
+                    }
+                  ],
+                  "cookie": [],
+                  "body": "{\n  \"code\": 2000,\n  \"message\": \"Success\",\n  \"data\": {\n    \"expires_at\": \"2026-11-23T07:04:43.556982Z\",\n    \"resend_after_seconds\": 60,\n    \"device_id\": \"fed7faf4-d700-4517-acb5-02148cec9e84\",\n    \"otp\": \"187291\"\n  }\n}"
+                }
+              ]
+            },
+            {
+              "name": "confirm",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.request.headers.upsert({key: 'x-timestamp', value: Math.floor(Date.now() / 1000).toString()});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "x-timestamp",
+                    "value": "{{$timestamp}}"
+                  },
+                  {
+                    "key": "x-service-provider-id",
+                    "value": "{{service-provider-id}}"
+                  },
+                  {
+                    "key": "X-DEVICE-ID",
+                    "value": "d0d0d0d0-0000-4000-8000-000000000001"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\r\n    \"phone_number\": \"+923028647427\",\r\n    \"otp\" : \"425840\"\r\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{url}}/v1/users/register-confirm",
+                  "host": [
+                    "{{url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "users",
+                    "register-confirm"
+                  ]
+                }
+              },
+              "response": [
+                {
+                  "name": "success",
+                  "originalRequest": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "x-timestamp",
+                        "value": "{{$timestamp}}"
+                      },
+                      {
+                        "key": "x-service-provider-id",
+                        "value": "{{service-provider-id}}"
+                      },
+                      {
+                        "key": "X-DEVICE-ID",
+                        "value": "7fae68fc-41b5-4615-857b-b63a4225fb6c"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\r\n    \"phone_number\": \"+9203028647421\",\r\n    \"otp\" : \"307353\"\r\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "url": {
+                      "raw": "{{url}}/v1/users/register-confirm",
+                      "host": [
+                        "{{url}}"
+                      ],
+                      "path": [
+                        "v1",
+                        "users",
+                        "register-confirm"
+                      ]
+                    }
+                  },
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Cache-Control",
+                      "value": "no-store"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    },
+                    {
+                      "key": "X-Request-Id",
+                      "value": "5fd70b19-c5ac-4844-839d-d2495778d3e3"
+                    },
+                    {
+                      "key": "Date",
+                      "value": "Wed, 09 Dec 2026 09:54:51 GMT"
+                    },
+                    {
+                      "key": "Content-Length",
+                      "value": "141"
+                    }
+                  ],
+                  "cookie": [],
+                  "body": "{\n  \"code\": 2000,\n  \"message\": \"Success\",\n  \"data\": {\n    \"token\": \"WMPpxANMkwkpCQ0K2-dgY9AaDXzmttklXWT_c6y8AWg\",\n    \"expires_at\": \"2026-12-09T10:09:51.6644675Z\"\n  }\n}"
+                }
+              ]
+            },
+            {
+              "name": "register",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.request.headers.upsert({key: 'x-timestamp', value: Math.floor(Date.now() / 1000).toString()});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-DEVICE-ID",
+                    "value": "d0d0d0d0-0000-4000-8000-000000000001"
+                  },
+                  {
+                    "key": "x-timestamp",
+                    "value": "{{$timestamp}}"
+                  },
+                  {
+                    "key": "x-service-provider-id",
+                    "value": "{{service-provider-id}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"token\": \"lSQLQRGAUAvgcJmY-U8X7TXZenI3s5aV-gDWODiwGmE\",\n  \"phone_number\": \"+923028647427\",\n  \"email\": \"ali23456@example.com\",\n//   \"username\": \"ali_hassan2\",\n  \"first_name\": \"Ali\",\n  \"last_name\": \"Hassan\"\n//   \"profile_url\": \"https://example.com/profiles/ali\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{url}}/v1/users/register",
+                  "host": [
+                    "{{url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "users",
+                    "register"
+                  ]
+                }
+              },
+              "response": [
+                {
+                  "name": "success",
+                  "originalRequest": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "X-DEVICE-ID",
+                        "value": "d0d0d0d0-0000-4000-8000-000000000001"
+                      },
+                      {
+                        "key": "x-timestamp",
+                        "value": "{{$timestamp}}"
+                      },
+                      {
+                        "key": "x-service-provider-id",
+                        "value": "{{service-provider-id}}"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\n  \"token\": \"tcNyzoNv_dqiY2zJ2IRzoGVZbAPisczGfNYKToJYOfE\",\n  \"phone_number\": \"+923028647421\",\n  \"email\": \"ali1@example.com\",\n  \"username\": \"ali_hassan1\",\n  \"first_name\": \"Ali\",\n  \"last_name\": \"Hassan\"\n//   \"profile_url\": \"https://example.com/profiles/ali\"\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "url": {
+                      "raw": "{{url}}/v1/users/register",
+                      "host": [
+                        "{{url}}"
+                      ],
+                      "path": [
+                        "v1",
+                        "users",
+                        "register"
+                      ]
+                    }
+                  },
+                  "status": "Created",
+                  "code": 201,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Cache-Control",
+                      "value": "no-store"
+                    },
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    },
+                    {
+                      "key": "X-Request-Id",
+                      "value": "aa47339b-6a80-48d1-bad5-cf2259f55345"
+                    },
+                    {
+                      "key": "Date",
+                      "value": "Tue, 15 Dec 2026 10:48:43 GMT"
+                    },
+                    {
+                      "key": "Content-Length",
+                      "value": "92"
+                    }
+                  ],
+                  "cookie": [],
+                  "body": "{\n  \"code\": 2000,\n  \"message\": \"Success\",\n  \"data\": {\n    \"user_id\": \"3a2c8e00-ee57-4cb4-98ee-28d431237d16\"\n  }\n}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "password",
+          "item": [
+            {
+              "name": "set-password",
+              "item": [
+                {
+                  "name": "set-password",
+                  "event": [
+                    {
+                      "listen": "prerequest",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.request.headers.upsert({key: 'x-timestamp', value: Math.floor(Date.now() / 1000).toString()});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "x-service-provider-id",
+                        "value": "{{service-provider-id}}"
+                      },
+                      {
+                        "key": "x-timestamp",
+                        "value": "{{$timestamp}}"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\r\n    \"token\":\"uarzLIGxJpTGAcYILTUzz_klLQdllCqUup_tdBImc_k\",\r\n    \"password\":\"TestPassword\"\r\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "url": {
+                      "raw": "{{url}}/v1/users/set-password",
+                      "host": [
+                        "{{url}}"
+                      ],
+                      "path": [
+                        "v1",
+                        "users",
+                        "set-password"
+                      ]
+                    }
+                  },
+                  "response": [
+                    {
+                      "name": "success",
+                      "originalRequest": {
+                        "method": "POST",
+                        "header": [
+                          {
+                            "key": "x-service-provider-id",
+                            "value": "{{service-provider-id}}"
+                          },
+                          {
+                            "key": "x-timestamp",
+                            "value": "{{$timestamp}}"
+                          }
+                        ],
+                        "body": {
+                          "mode": "raw",
+                          "raw": "{\r\n    \"token\":\"uarzLIGxJpTGAcYILTUzz_klLQdllCqUup_tdBImc_k\",\r\n    \"password\":\"TestPassword\"\r\n}",
+                          "options": {
+                            "raw": {
+                              "language": "json"
+                            }
+                          }
+                        },
+                        "url": {
+                          "raw": "{{url}}/v1/users/set-password",
+                          "host": [
+                            "{{url}}"
+                          ],
+                          "path": [
+                            "v1",
+                            "users",
+                            "set-password"
+                          ]
+                        }
+                      },
+                      "status": "OK",
+                      "code": 200,
+                      "_postman_previewlanguage": "json",
+                      "header": [
+                        {
+                          "key": "Cache-Control",
+                          "value": "no-store"
+                        },
+                        {
+                          "key": "Content-Type",
+                          "value": "application/json"
+                        },
+                        {
+                          "key": "X-Request-Id",
+                          "value": "eb941bbd-1d79-4b26-8054-731032a4b520"
+                        },
+                        {
+                          "key": "Date",
+                          "value": "Tue, 22 Dec 2026 12:56:07 GMT"
+                        },
+                        {
+                          "key": "Content-Length",
+                          "value": "46"
+                        }
+                      ],
+                      "cookie": [],
+                      "body": "{\n  \"code\": 2000,\n  \"message\": \"Success\",\n  \"data\": null\n}"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "forget-password",
+              "item": [
+                {
+                  "name": "forget-password",
+                  "event": [
+                    {
+                      "listen": "prerequest",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.request.headers.upsert({key: 'x-timestamp', value: Math.floor(Date.now() / 1000).toString()});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "method": "POST",
+                    "header": [
+                      {
+                        "key": "x-timestamp",
+                        "value": "{{$timestamp}}"
+                      },
+                      {
+                        "key": "x-service-provider-id",
+                        "value": "{{service-provider-id}}"
+                      }
+                    ],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\r\n    \"phone_number\":\"+923028647421\"\r\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "url": {
+                      "raw": "{{url}}/v1/users/forget-password",
+                      "host": [
+                        "{{url}}"
+                      ],
+                      "path": [
+                        "v1",
+                        "users",
+                        "forget-password"
+                      ]
+                    }
+                  },
+                  "response": [
+                    {
+                      "name": "success",
+                      "originalRequest": {
+                        "method": "POST",
+                        "header": [
+                          {
+                            "key": "x-timestamp",
+                            "value": "{{$timestamp}}"
+                          },
+                          {
+                            "key": "x-service-provider-id",
+                            "value": "{{service-provider-id}}"
+                          }
+                        ],
+                        "body": {
+                          "mode": "raw",
+                          "raw": "{\r\n    \"phone_number\":\"+923028647421\"\r\n}",
+                          "options": {
+                            "raw": {
+                              "language": "json"
+                            }
+                          }
+                        },
+                        "url": {
+                          "raw": "{{url}}/v1/users/forget-password",
+                          "host": [
+                            "{{url}}"
+                          ],
+                          "path": [
+                            "v1",
+                            "users",
+                            "forget-password"
+                          ]
+                        }
+                      },
+                      "status": "Accepted",
+                      "code": 202,
+                      "_postman_previewlanguage": "json",
+                      "header": [
+                        {
+                          "key": "Cache-Control",
+                          "value": "no-store"
+                        },
+                        {
+                          "key": "Content-Type",
+                          "value": "application/json"
+                        },
+                        {
+                          "key": "X-Request-Id",
+                          "value": "8a14bb3e-b123-4e4a-962f-ef49881f1672"
+                        },
+                        {
+                          "key": "Date",
+                          "value": "Tue, 22 Dec 2026 12:55:42 GMT"
+                        },
+                        {
+                          "key": "Content-Length",
+                          "value": "106"
+                        }
+                      ],
+                      "cookie": [],
+                      "body": "{\n  \"code\": 2000,\n  \"message\": \"Success\",\n  \"data\": {\n    \"password_token\": \"uarzLIGxJpTGAcYILTUzz_klLQdllCqUup_tdBImc_k\"\n  }\n}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "exec": [
+          "// Auto-inject X-REQUEST-ID and X-TIMESTAMP headers",
+          "const uuid = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {",
+          "    const r = Math.random() * 16 | 0;",
+          "    const v = c === 'x' ? r : (r & 0x3 | 0x8);",
+          "    return v.toString(16);",
+          "});",
+          "",
+          "pm.request.headers.upsert({ key: 'X-REQUEST-ID', value: uuid });",
+          "pm.request.headers.upsert({ key: 'X-TIMESTAMP', value: new Date().toISOString() });",
+          "",
+          "// Auto-inject Device & Platform headers",
+          "// X-Device-ID: Required — stable installation identifier (use stored value or generate once)",
+          "const deviceId = pm.collectionVariables.get('X-Device-ID') || pm.globals.get('X-Device-ID') || pm.environment.get('X-Device-ID') || 'd0d0d0d0-0000-4000-8000-000000000003';",
+          "pm.request.headers.upsert({ key: 'X-Device-ID', value: deviceId });",
+          "",
+          "// X-Device-Name: Optional — human-readable device name",
+          "const deviceName = pm.collectionVariables.get('X-Device-Name') || pm.globals.get('X-Device-Name') || pm.environment.get('X-Device-Name') || '';",
+          "if (deviceName) pm.request.headers.upsert({ key: 'X-Device-Name', value: deviceName });",
+          "",
+          "// X-Device-Type: Required — device category (e.g. MOBILE_ANDROID)",
+          "const deviceType = pm.collectionVariables.get('X-Device-Type') || pm.globals.get('X-Device-Type') || pm.environment.get('X-Device-Type') || 'MOBILE_ANDROID';",
+          "pm.request.headers.upsert({ key: 'X-Device-Type', value: deviceType });",
+          "",
+          "// X-OS-Name: Optional — operating system name",
+          "const osName = pm.collectionVariables.get('X-OS-Name') || pm.globals.get('X-OS-Name') || pm.environment.get('X-OS-Name') || '';",
+          "if (osName) pm.request.headers.upsert({ key: 'X-OS-Name', value: osName });",
+          "",
+          "// X-OS-Version: Optional — OS version",
+          "const osVersion = pm.collectionVariables.get('X-OS-Version') || pm.globals.get('X-OS-Version') || pm.environment.get('X-OS-Version') || '';",
+          "if (osVersion) pm.request.headers.upsert({ key: 'X-OS-Version', value: osVersion });",
+          "",
+          "// X-App-Version: Optional — client application version",
+          "const appVersion = pm.collectionVariables.get('X-App-Version') || pm.globals.get('X-App-Version') || pm.environment.get('X-App-Version') || '';",
+          "if (appVersion) pm.request.headers.upsert({ key: 'X-App-Version', value: appVersion });",
+          "",
+          "// X-Platform: Optional — client platform",
+          "const platform = pm.collectionVariables.get('X-Platform') || pm.globals.get('X-Platform') || pm.environment.get('X-Platform') || '';",
+          "if (platform) pm.request.headers.upsert({ key: 'X-Platform', value: platform });"
+        ],
+        "type": "text/javascript"
+      }
+    }
+  ]
+}
