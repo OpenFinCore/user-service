@@ -2,6 +2,8 @@ package service
 
 import (
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -22,6 +24,17 @@ func (s *UserService) PhoneExists(ctx c.Context, spID uuid.UUID, phone string) (
 		repository.Eq("service_provider_id", spID),
 		repository.Eq("phone_number", phone),
 	}})
+}
+
+func (s *UserService) FindByPhone(ctx c.Context, spID uuid.UUID, phone string) (*models.User, error) {
+	user, err := s.Get(ctx, repository.QueryOptions{Filters: []repository.Filter{
+		repository.Eq("service_provider_id", spID),
+		repository.Eq("phone_number", phone),
+	}})
+	if err != nil {
+		return nil, fmt.Errorf("user: finding by phone: %w", err)
+	}
+	return user, nil
 }
 
 // uniqueUserCodes maps the users unique indexes to the conflict a client
@@ -48,4 +61,19 @@ func (s *UserService) CreateUser(ctx c.Context, user *models.User) error {
 		return err
 	}
 	return nil
+}
+
+// SetPassword stores a new password hash (from utils.HashPassword) for the
+// user. It reports false when no such (non-deleted) user exists. Must run
+// inside RunInTx (RLS).
+func (s *UserService) SetPassword(ctx c.Context, userID uuid.UUID, passwordHash, algo string) (bool, error) {
+	n, err := s.Update(ctx, repository.QueryOptions{Filters: []repository.Filter{repository.Eq("id", userID)}}, map[string]interface{}{
+		"password_hash":       passwordHash,
+		"password_algo":       algo,
+		"password_updated_at": time.Now().UTC(),
+	})
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
 }

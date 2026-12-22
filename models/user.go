@@ -96,6 +96,15 @@ func (r *InputUserRequest) Normalize() {
 	r.FirstName = trimOptional(r.FirstName)
 	r.LastName = trimOptional(r.LastName)
 	r.ProfileURL = trimOptional(r.ProfileURL)
+	if r.Username == nil && r.FirstName != nil && r.LastName != nil {
+		username := GenerateUsername(*r.FirstName, *r.LastName)
+		r.Username = &username
+	}
+}
+
+func GenerateUsername(firstName, lastName string) string {
+	username := strings.ToLower(strings.TrimSpace(firstName)) + "_" + strings.ToLower(strings.TrimSpace(lastName)+"_"+uuid.New().String())
+	return username
 }
 
 func (r *InputUserRequest) Validate() error {

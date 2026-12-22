@@ -46,13 +46,20 @@
     "shutdownTimeoutSeconds": 15,
     "trustedProxies": []
   },
+  "passwordSetup": {
+    "tokenTtlSeconds": 3600,
+    "linkUrl": "",
+    "devDefaultPassword": "Password@123"
+  },
   "rateLimits": {
     "register-request:ip": { "limit": 60, "windowSeconds": 3600 },
     "register-request:device": { "limit": 10, "windowSeconds": 3600 },
     "register-confirm:ip": { "limit": 60, "windowSeconds": 3600 },
     "register-confirm:device": { "limit": 10, "windowSeconds": 1800 },
     "register:ip": { "limit": 60, "windowSeconds": 3600 },
-    "register:device": { "limit": 10, "windowSeconds": 1800 }
+    "register:device": { "limit": 10, "windowSeconds": 1800 },
+    "set-password:ip": { "limit": 20, "windowSeconds": 3600 },
+    "forget-password:ip": { "limit": 20, "windowSeconds": 3600 }
   },
   "devTenant": {
     "id": "d0d0d0d0-0000-4000-8000-000000000001",

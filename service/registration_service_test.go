@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"ofc-user-service/conf"
 	c "ofc-user-service/context"
 	"ofc-user-service/models"
 	utils "ofc-user-service/utils"
@@ -51,10 +52,27 @@ func (f fakeTenants) GetActiveByID(c.Context, uuid.UUID) (*models.ServiceProvide
 	return f.sp, nil
 }
 
-type fakeUsers struct{ taken bool }
+type fakeUsers struct {
+	taken bool
+	// createErr fails CreateUser; created (if set) records created users.
+	createErr error
+	created   *[]*models.User
+}
 
 func (f fakeUsers) PhoneExists(c.Context, uuid.UUID, string) (bool, error) { return f.taken, nil }
-func (f fakeUsers) CreateUser(c.Context, *models.User) error               { return nil }
+
+func (f fakeUsers) CreateUser(_ c.Context, u *models.User) error {
+	if f.createErr != nil {
+		return f.createErr
+	}
+	if u.ID == uuid.Nil {
+		u.ID = uuid.New() // the database default
+	}
+	if f.created != nil {
+		*f.created = append(*f.created, u)
+	}
+	return nil
+}
 
 type fakeDevices struct {
 	registered []models.Device
@@ -63,6 +81,10 @@ type fakeDevices struct {
 	pending  *models.Device
 	getErr   error
 	lookedUp []string
+
+	activateErr  error
+	notActivated bool
+	activated    []uuid.UUID // device ids
 }
 
 func (f *fakeDevices) GetPending(_ c.Context, _ uuid.UUID, clientDeviceID string) (*models.Device, error) {
@@ -76,7 +98,14 @@ func (f *fakeDevices) GetPending(_ c.Context, _ uuid.UUID, clientDeviceID string
 	return f.pending, nil
 }
 
-func (f *fakeDevices) ActivateForUser(c.Context, uuid.UUID, uuid.UUID) (bool, error) {
+func (f *fakeDevices) ActivateForUser(_ c.Context, deviceID, _ uuid.UUID) (bool, error) {
+	if f.activateErr != nil {
+		return false, f.activateErr
+	}
+	if f.notActivated {
+		return false, nil
+	}
+	f.activated = append(f.activated, deviceID)
 	return true, nil
 }
 
@@ -101,6 +130,12 @@ type fakeOTPs struct {
 	verifyErr     error
 	verifyCalls   []verifyCall
 	revokedTokens []string
+
+	verifiedRec    *VerifiedRecord
+	getVerifiedErr error
+	consumeErr     error
+	notConsumed    bool
+	consumed       int
 }
 
 type verifyCall struct {
@@ -118,10 +153,17 @@ func (f *fakeOTPs) RevokeVerifiedQuietly(_ c.Context, _ string, _ uuid.UUID, _ s
 }
 
 func (f *fakeOTPs) GetVerified(c.Context, string, uuid.UUID, string, string) (*VerifiedRecord, error) {
-	return nil, nil
+	return f.verifiedRec, f.getVerifiedErr
 }
 
 func (f *fakeOTPs) ConsumeVerified(c.Context, string, uuid.UUID, string, string) (bool, error) {
+	if f.consumeErr != nil {
+		return false, f.consumeErr
+	}
+	if f.notConsumed {
+		return false, nil
+	}
+	f.consumed++
 	return true, nil
 }
 
@@ -186,7 +228,14 @@ type registrationHarness struct {
 	tenant  uuid.UUID
 }
 
-func newRegistrationHarness(devMode bool) *registrationHarness {
+// devConfig and prodConfig are the stages the registration tests run in.
+func devConfig() *conf.Config {
+	return &conf.Config{Stage: conf.StageDevelopment, PasswordSetup: conf.PasswordSetupConfig{DevDefaultPassword: "Password@123"}}
+}
+
+func prodConfig() *conf.Config { return &conf.Config{Stage: conf.StageProduction} }
+
+func newRegistrationHarness(config *conf.Config) *registrationHarness {
 	h := &registrationHarness{store: &fakeStore{}, devices: &fakeDevices{}, otps: &fakeOTPs{}, audit: &fakeAudit{}, sms: &fakeSMS{}, tenant: uuid.New()}
 	h.svc = &RegistrationService{
 		store:            h.store,
@@ -196,7 +245,7 @@ func newRegistrationHarness(devMode bool) *registrationHarness {
 		otps:             h.otps,
 		audit:            h.audit,
 		sms:              h.sms,
-		devMode:          devMode,
+		config:           config,
 	}
 	return h
 }
@@ -218,7 +267,7 @@ var testDevice = models.DeviceHeaders{ClientDeviceID: "device-abc", DeviceType: 
 // ---- tests ---------------------------------------------------------------
 
 func TestRequestOTP_DevelopmentReturnsCodeAndSkipsSMS(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 
 	res, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567", IPAddress: "10.0.0.1"})
 	if err != nil {
@@ -242,7 +291,7 @@ func TestRequestOTP_DevelopmentReturnsCodeAndSkipsSMS(t *testing.T) {
 }
 
 func TestRequestOTP_ProductionSendsSMSAndHidesCode(t *testing.T) {
-	h := newRegistrationHarness(false)
+	h := newRegistrationHarness(prodConfig())
 	res, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 	if err != nil {
 		t.Fatal(err)
@@ -256,7 +305,7 @@ func TestRequestOTP_ProductionSendsSMSAndHidesCode(t *testing.T) {
 }
 
 func TestRequestOTP_SMSFailureRevokesAndReturnsUnavailable(t *testing.T) {
-	h := newRegistrationHarness(false)
+	h := newRegistrationHarness(prodConfig())
 	h.sms.err = errors.New("provider down")
 	_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 	wantAppError(t, err, models.CodeOTPDeliveryFailed)
@@ -266,7 +315,7 @@ func TestRequestOTP_SMSFailureRevokesAndReturnsUnavailable(t *testing.T) {
 }
 
 func TestRequestOTP_AuditFailureRevokes(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	h.audit.err = errors.New("db down")
 	_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 	if err == nil || len(h.otps.revoked) != 1 {
@@ -278,7 +327,7 @@ func TestRequestOTP_AuditFailureRevokes(t *testing.T) {
 }
 
 func TestRequestOTP_MissingTenant(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	_, err := h.svc.RequestOTP(c.NewContext(context.Background()), RequestOTPInput{PhoneNumber: "+923001234567"})
 	wantAppError(t, err, models.CodeServiceProviderHeaderRequired)
 }
@@ -286,7 +335,7 @@ func TestRequestOTP_MissingTenant(t *testing.T) {
 func TestRequestOTP_UnknownOrInactiveTenant(t *testing.T) {
 	for name, sp := range map[string]*models.ServiceProvider{"unknown": nil, "suspended": {StatusID: spSuspended}} {
 		t.Run(name, func(t *testing.T) {
-			h := newRegistrationHarness(true)
+			h := newRegistrationHarness(devConfig())
 			h.svc.serviceProviders = fakeTenants{sp: sp}
 			_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 			wantAppError(t, err, models.CodeServiceProviderNotFound)
@@ -298,7 +347,7 @@ func TestRequestOTP_UnknownOrInactiveTenant(t *testing.T) {
 }
 
 func TestRequestOTP_PhoneAlreadyRegistered(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	h.svc.users = fakeUsers{taken: true}
 	_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 	wantAppError(t, err, models.CodePhoneAlreadyRegistered)
@@ -308,7 +357,7 @@ func TestRequestOTP_PhoneAlreadyRegistered(t *testing.T) {
 }
 
 func TestRequestOTP_RateLimitPassesThrough(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	h.otps.reserveErr = models.NewAppError(models.CodeOTPResendCooldown).WithRetryAfter(40 * time.Second)
 	_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 	wantAppError(t, err, models.CodeOTPResendCooldown)
@@ -321,7 +370,7 @@ func TestRequestOTP_RateLimitPassesThrough(t *testing.T) {
 }
 
 func TestRequestOTP_RegistersPendingDeviceAndHoldsOTPAgainstIt(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	res, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567", IPAddress: "10.0.0.1", UserAgent: "app/1.0"})
 	if err != nil {
 		t.Fatal(err)
@@ -343,7 +392,7 @@ func TestRequestOTP_RegistersPendingDeviceAndHoldsOTPAgainstIt(t *testing.T) {
 }
 
 func TestRequestOTP_DeviceFailureIssuesNoOTP(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	h.devices.err = errors.New("db down")
 	if _, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"}); err == nil {
 		t.Fatal("want error")
@@ -354,7 +403,7 @@ func TestRequestOTP_DeviceFailureIssuesNoOTP(t *testing.T) {
 }
 
 func TestRequestOTP_RejectedRequestsRegisterNoDevice(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	h.svc.users = fakeUsers{taken: true}
 	_, _ = h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 	if len(h.devices.registered) != 0 {
@@ -365,7 +414,7 @@ func TestRequestOTP_RejectedRequestsRegisterNoDevice(t *testing.T) {
 // A phone in its cooldown is rejected before any database work: no
 // transaction, no device row, no OTP.
 func TestRequestOTP_RateLimitedPhoneTouchesNoDatabase(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	h.otps.reserveErr = models.NewAppError(models.CodeOTPResendCooldown).WithRetryAfter(30 * time.Second)
 	_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 	wantAppError(t, err, models.CodeOTPResendCooldown)
@@ -375,7 +424,7 @@ func TestRequestOTP_RateLimitedPhoneTouchesNoDatabase(t *testing.T) {
 }
 
 func TestRequestOTP_RequiresDeviceInContext(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	ctx := c.NewContext(context.Background()).WithServiceProviderID(h.tenant)
 	_, err := h.svc.RequestOTP(ctx, RequestOTPInput{PhoneNumber: "+923001234567"})
 	wantAppError(t, err, models.CodeDeviceIDHeaderRequired)
@@ -384,7 +433,7 @@ func TestRequestOTP_RequiresDeviceInContext(t *testing.T) {
 // An internal failure after the phone's slot was reserved releases it, so
 // the user can retry at once; a business rejection keeps the cooldown.
 func TestRequestOTP_ReservationReleasedOnlyOnInternalFailure(t *testing.T) {
-	h := newRegistrationHarness(true)
+	h := newRegistrationHarness(devConfig())
 	h.devices.err = errors.New("db down")
 	if _, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"}); err == nil {
 		t.Fatal("want error")
@@ -393,7 +442,7 @@ func TestRequestOTP_ReservationReleasedOnlyOnInternalFailure(t *testing.T) {
 		t.Fatalf("internal failure must release the reservation: reserved=%v revoked=%v", h.otps.reserved, h.otps.revoked)
 	}
 
-	h = newRegistrationHarness(true)
+	h = newRegistrationHarness(devConfig())
 	h.svc.users = fakeUsers{taken: true}
 	_, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"})
 	wantAppError(t, err, models.CodePhoneAlreadyRegistered)
@@ -401,7 +450,7 @@ func TestRequestOTP_ReservationReleasedOnlyOnInternalFailure(t *testing.T) {
 		t.Fatalf("business rejection must keep the cooldown: reserved=%v revoked=%v", h.otps.reserved, h.otps.revoked)
 	}
 
-	h = newRegistrationHarness(true)
+	h = newRegistrationHarness(devConfig())
 	h.otps.issueErr = errors.New("redis down")
 	if _, err := h.svc.RequestOTP(h.ctx(), RequestOTPInput{PhoneNumber: "+923001234567"}); err == nil || len(h.otps.revoked) != 1 {
 		t.Fatalf("failed issue must release the reservation, got err=%v revoked=%v", err, h.otps.revoked)

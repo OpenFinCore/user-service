@@ -36,6 +36,7 @@ type Config struct {
 	Redis          RedisConfig                `json:"redis"`
 	HTTP           HTTPConfig                 `json:"http"`
 	OTP            OTPConfig                  `json:"otp"`
+	PasswordSetup  PasswordSetupConfig        `json:"passwordSetup"`
 	Request        RequestConfig              `json:"request"`
 	RateLimits     map[string]RateLimitConfig `json:"rateLimits"`
 	DevTenant      DevTenantConfig            `json:"devTenant"`
@@ -83,6 +84,12 @@ type OTPConfig struct {
 	// a successful OTP verify stays valid.
 	VerifiedRegisterationTokenTtlSeconds int    `json:"verifiedRegisterationTokenTtlSeconds"`
 	HashSecret                           string `json:"hashSecret"`
+}
+
+type PasswordSetupConfig struct {
+	TokenTTLSeconds    int    `json:"tokenTtlSeconds"`
+	LinkURL            string `json:"linkUrl"`
+	DevDefaultPassword string `json:"devDefaultPassword"`
 }
 
 // RateLimitConfig overrides one named route rate limit (see
@@ -282,6 +289,9 @@ func applyDefaults(c *Config) {
 	}
 	if c.Request.ReplayWindowSeconds <= 0 {
 		c.Request.ReplayWindowSeconds = 300
+	}
+	if c.PasswordSetup.TokenTTLSeconds <= 0 {
+		c.PasswordSetup.TokenTTLSeconds = 3600
 	}
 	if c.OTP.Length <= 0 {
 		c.OTP.Length = 6

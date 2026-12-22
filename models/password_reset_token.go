@@ -1,7 +1,6 @@
 package models
 
 import (
-	"net"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,7 +20,7 @@ type PasswordResetToken struct {
 	StatusID int16                     `gorm:"column:status_id;not null" json:"status_id"`
 	Status   *PasswordResetTokenStatus `gorm:"foreignKey:StatusID;references:ID;constraint:OnDelete:RESTRICT" json:"status,omitempty"`
 
-	RequestedIP *net.IP    `gorm:"column:requested_ip;type:inet" json:"requested_ip,omitempty"`
+	RequestedIP *string    `gorm:"column:requested_ip;type:inet" json:"requested_ip,omitempty"`
 	CreatedAt   time.Time  `gorm:"column:created_at;not null;default:now()" json:"created_at"`
 	ExpiresAt   time.Time  `gorm:"column:expires_at;not null;check:chk_password_reset_expiry,expires_at > created_at" json:"expires_at"`
 	UsedAt      *time.Time `gorm:"column:used_at" json:"used_at,omitempty"`

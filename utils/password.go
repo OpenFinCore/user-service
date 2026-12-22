@@ -20,7 +20,7 @@ const PasswordAlgoArgon2id = "argon2id"
 const (
 	argonMemoryKiB = 19 * 1024
 	argonTime      = 2
-	argonThreads   = 1                                                                                                                                                                                                   
+	argonThreads   = 1
 	argonSaltLen   = 16
 	argonKeyLen    = 32
 )

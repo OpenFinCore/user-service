@@ -31,6 +31,8 @@ var DefaultRateLimits = map[string]RateLimit{
 	"register-confirm:device": {Limit: 10, Window: 30 * time.Minute},
 	"register:ip":             {Limit: 60, Window: time.Hour},
 	"register:device":         {Limit: 10, Window: 30 * time.Minute},
+	"set-password:ip":         {Limit: 20, Window: time.Hour},
+	"forget-password:ip":      {Limit: 20, Window: time.Hour},
 }
 
 // RateLimitKey extracts what a limit counts by from a request. An empty key

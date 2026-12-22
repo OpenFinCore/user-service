@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"ofc-user-service/conf"
 	c "ofc-user-service/context"
 	"ofc-user-service/logger"
 	"ofc-user-service/models"
@@ -63,6 +64,9 @@ type (
 	registrationCountries interface {
 		GetActiveByAlpha2(ctx c.Context, code string) (*models.Country, error)
 	}
+	registrationPasswordTokens interface {
+		Issue(ctx c.Context, spID, userID uuid.UUID, requestedIP string, ttl time.Duration) (*IssuedPasswordToken, error)
+	}
 	// statusResolver is any status lookup service (UserStatusService, ...).
 	statusResolver interface {
 		IDByName(ctx c.Context, name string) (int16, error)
@@ -95,11 +99,12 @@ type RegistrationService struct {
 	countries         registrationCountries
 	userStatuses      statusResolver
 	twoFactorStatuses statusResolver
+	passwordTokens    registrationPasswordTokens
+	passwordSetup     PasswordSetupPolicy
 	otps              registrationOTPs
 	audit             Audit
 	sms               SMSSender
-	// devMode skips SMS delivery and returns the code in the result.
-	devMode bool
+	config            *conf.Config
 }
 
 func NewRegistrationService(
@@ -112,10 +117,12 @@ func NewRegistrationService(
 	countries *CountryService,
 	userStatuses *UserStatusService,
 	twoFactorStatuses *TwoFactorStatusService,
+	passwordTokens *PasswordResetTokenService,
+	passwordSetup PasswordSetupPolicy,
 	otps *OTPService,
 	auditLogs *AuditLogService,
 	sms SMSSender,
-	devMode bool,
+	config *conf.Config,
 ) *RegistrationService {
 	return &RegistrationService{
 		store:             store,
@@ -127,10 +134,12 @@ func NewRegistrationService(
 		countries:         countries,
 		userStatuses:      userStatuses,
 		twoFactorStatuses: twoFactorStatuses,
+		passwordTokens:    passwordTokens,
+		passwordSetup:     passwordSetup,
 		otps:              otps,
 		audit:             auditLogs,
 		sms:               sms,
-		devMode:           devMode,
+		config:            config,
 	}
 }
 
@@ -218,7 +227,7 @@ func (s *RegistrationService) RequestOTP(ctx c.Context, in RequestOTPInput) (*Re
 
 	result := &RequestOTPResult{DeviceRecordID: device.ID, ExpiresAt: otp.ExpiresAt, ResendAfter: otp.ResendAfter}
 
-	if s.devMode {
+	if s.config.IsDevelopment() {
 		result.Code = &otp.Code
 		logger.LogInfo(fmt.Sprintf("registration otp issued for %s (development: not sent, returned in response)", utils.MaskPhone(in.PhoneNumber)), ctx.Session())
 		return result, nil
@@ -337,6 +346,14 @@ func confirmAuditEvent(action string, device *models.Device, in ConfirmOtpInput,
 	}
 }
 
+// PasswordSetupPolicy is the set-password link sent after registration.
+type PasswordSetupPolicy struct {
+	TokenTTL time.Duration
+	LinkURL  string
+}
+
+// const devDefaultPassword = "Password@123"
+
 type RegisterInput struct {
 	Request models.InputUserRequest
 	// IPAddress and UserAgent describe the caller, for the audit trail.
@@ -371,6 +388,16 @@ func (s *RegistrationService) Register(ctx c.Context, in RegisterInput) (*models
 	}
 
 	user := req.NewUser()
+	if s.config.IsDevelopment() {
+		hash, err := utils.HashPassword(s.config.PasswordSetup.DevDefaultPassword)
+		if err != nil {
+			return nil, fmt.Errorf("registration: hashing default password: %w", err)
+		}
+		now := time.Now().UTC()
+		user.PasswordHash, user.PasswordAlgo, user.PasswordUpdatedAt = hash, utils.PasswordAlgoArgon2id, &now
+	}
+
+	var passwordToken *IssuedPasswordToken
 	err = repository.RunInTx(ctx, s.store, func(ctx c.Context) error {
 		sp, err := s.serviceProviders.GetActiveByID(ctx, spID)
 		if err != nil {
@@ -407,15 +434,9 @@ func (s *RegistrationService) Register(ctx c.Context, in RegisterInput) (*models
 			return invalidToken("device is no longer pending")
 		}
 
-		if err := s.audit.RecordEvent(ctx.WithActorID(user.ID), AuditEvent{
-			Action:       "registration.completed",
-			ResourceType: "user",
-			ResourceID:   &user.ID,
-			Payload:      map[string]any{"phone_number": phone, "client_device_id": device.ClientDeviceID, "device_id": device.ID.String()},
-			IPAddress:    in.IPAddress,
-			UserAgent:    in.UserAgent,
-		}); err != nil {
-			return fmt.Errorf("registration: recording audit: %w", err)
+		passwordToken, err = s.passwordTokens.Issue(ctx, spID, user.ID, in.IPAddress, s.passwordSetup.TokenTTL)
+		if err != nil {
+			return fmt.Errorf("registration: issuing password token: %w", err)
 		}
 
 		consumed, err := s.otps.ConsumeVerified(ctx, OTPPurposeRegistration, spID, req.PhoneNumber, req.Token)
@@ -435,7 +456,29 @@ func (s *RegistrationService) Register(ctx c.Context, in RegisterInput) (*models
 	}
 
 	logger.LogInfo(fmt.Sprintf("registration completed for %s, user %s, client device %q", phone, user.ID, deviceInfo.ClientDeviceID), ctx.Session())
-	return &models.RegisterUserResponse{UserID: user.ID}, nil
+	res := &models.RegisterUserResponse{UserID: user.ID}
+
+	linkSent := false
+	if s.config.IsDevelopment() {
+		logger.LogInfo(fmt.Sprintf("registration (development, no SMS): set-password token for user %s: %s", user.ID, passwordToken.Token), ctx.Session())
+	} else if err := s.sms.Send(ctx, req.PhoneNumber, utils.SetPasswordSMSText(passwordToken.Token, s.passwordSetup.LinkURL, time.Until(passwordToken.ExpiresAt))); err != nil {
+		logger.LogError(ctx.Session(), fmt.Errorf("registration: sending set-password link to %s for user %s: %w", phone, user.ID, err))
+	} else {
+		linkSent = true
+		logger.LogInfo(fmt.Sprintf("registration: set-password link sent to %s", phone), ctx.Session())
+	}
+
+	if err := s.audit.RecordEvent(ctx.WithActorID(user.ID), AuditEvent{
+		Action:       "registration.completed",
+		ResourceType: "user",
+		ResourceID:   &user.ID,
+		Payload:      map[string]any{"phone_number": utils.MaskPhone(req.PhoneNumber), "client_device_id": deviceInfo.ClientDeviceID, "channel": "SMS", "link_sent": linkSent},
+		IPAddress:    in.IPAddress,
+		UserAgent:    in.UserAgent,
+	}); err != nil {
+		logger.LogError(ctx.Session(), fmt.Errorf("registration: recording audit for user %s: %w", user.ID, err))
+	}
+	return res, nil
 }
 
 func (s *RegistrationService) fillUserReferences(ctx c.Context, spID uuid.UUID, req models.InputUserRequest, user *models.User) error {

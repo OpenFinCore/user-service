@@ -35,12 +35,16 @@ func New(container *service.Container) http.Handler {
 		service.WriteSuccess(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 
-	root.Handle("/", newAPI(container.Auth, Handler{Registration: handlers.NewRegistrationHandler(container.Registration, container.Config)}))
+	root.Handle("/", newAPI(container.Auth, Handler{
+		Registration: handlers.NewRegistrationHandler(container.Registration, container.Config),
+		Password:     handlers.NewPasswordHandler(container.Passwords),
+	}))
 	return root
 }
 
 type Handler struct {
 	Registration *handlers.RegistrationHandler
+	Password     *handlers.PasswordHandler
 }
 
 // newAPI mounts every API group behind the global middleware
@@ -50,6 +54,7 @@ func newAPI(auth *service.AuthService, handler Handler) http.Handler {
 	urlPrefixV1 := fmt.Sprintf("/%s/%s", models.Version1, models.ServiceUrlPrefix)
 
 	registerRegistrationRoutes(api, auth, handler.Registration, urlPrefixV1)
+	registerPasswordRoutes(api, auth, handler.Password, urlPrefixV1)
 
 	api.Handle("/", auth.NotFound())
 	return auth.Common(api)
