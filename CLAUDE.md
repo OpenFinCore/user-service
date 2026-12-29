@@ -8,6 +8,7 @@ Go user/identity service for OpenFinCore: multi-tenant (one tenant = one *servic
 | --- | --- |
 | `docs/architecture/architecture-and-development-guide.md` | **The rules.** Layers, where code goes, MUST/MUST NOT, PR checklist (§13) |
 | `docs/specifications/registration-flow.md` | What registration does today: endpoints, logic, Redis keys, errors, edge cases |
+| `docs/specifications/login-flow.md` | What login does today: login methods, lockout, tokens, sessions, errors, config |
 | `docs/user_service_schema.sql` | Schema reference (keep in sync with `models/`) |
 
 When the architecture guide and this file disagree, the guide wins for code structure; this file wins for workflow.

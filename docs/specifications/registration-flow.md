@@ -4,7 +4,7 @@
 | --- | --- |
 | **Service** | `ofc-user-service` |
 | **Status** | Steps 1–3, set-password and forget-password built and verified end to end; login/JWT planned |
-| **Last updated** | 2026-12-22 |
+| **Last updated** | 2026-12-29 |
 | **Rules this follows** | [`docs/architecture/architecture-and-development-guide.md`](../architecture/architecture-and-development-guide.md) |
 
 This document describes **what the registration flow does today, and why**. It is written for someone new to the codebase. Keep it in sync with the code: when behaviour changes, update the relevant section and add a line to the [changelog](#14-changelog). Anything not built yet is marked **planned**.
@@ -678,6 +678,7 @@ Bottleneck: Postgres commit flushes (`WALWrite` / `WalSync` waits) on Docker Des
 
 | Date | Change |
 | --- | --- |
+| 2026-12-29 | Login built (separate spec: `login-flow.md`). `users.last_login_ip` and `audit_logs.ip_address` models now `*string` (reading `*net.IP` from `inet` failed). |
 | 2026-12-22 | Tests for register, set-password, forget-password (unit, route, Postgres integration); flow coverage 96.8 %. Spec rewritten for §7–7b. |
 | 2026-12-22 | `POST /v1/users/forget-password`: new set-password link for forgotten passwords and expired / lost links. |
 | 2026-12-22 | Register issues a set-password token (SMS outside development; development sets `Password@123` and logs the token); response is `{user_id}`; `POST /v1/users/set-password`; codes 1112, 1113, 2012. |
@@ -689,10 +690,10 @@ Bottleneck: Postgres commit flushes (`WALWrite` / `WalSync` waits) on Docker Des
 
 ### Open items
 
-- [ ] Login and access/refresh tokens
+- [x] Login and access/refresh tokens — see [`login-flow.md`](login-flow.md)
 - [ ] Real `SMSSender` provider (non-development stages return 503 / 2004 for codes; set-password links fail silently and are logged until wired)
 - [ ] Admin console onboarding + "resend invite" (reuses `PasswordResetTokenService.Issue` and set-password)
 - [ ] Username generation fails (1104) for names that are long (> ~14 chars combined) or contain non-ASCII / spaces; transliterate and truncate, or make the client send a username
 - [ ] Phone regions without a country row (e.g. `+800` → region `001`) can't register (1111)
 - [ ] Clean-up job for EXPIRED / USED `password_reset_tokens`; `fk_users_password_reset_tokens` does not cascade
-- [ ] `AuditLog.IPAddress` is `*net.IP`; switch to `*string` before anything reads audit rows (scan fails on `inet`)
+- [x] `AuditLog.IPAddress` (and `User.LastLoginIP`) switched from `*net.IP` to `*string` (2026-12-29)
