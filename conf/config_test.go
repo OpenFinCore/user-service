@@ -11,6 +11,7 @@ const baseConfig = `{
   "postgreDataSource": {"addr": "127.0.0.1", "port": "5432", "database": "ofc", "user": "ofc_app", "password": "file-pw",
                         "adminUser": "postgres", "adminPassword": "file-admin-pw", "enableAutoMigrate": true},
   "otp": {"hashSecret": "dev-only-secret"},
+  "auth": {"issuer": "ofc-user-service", "signingKeyId": "test"},
   "stage": "%s"
 }`
 
@@ -24,9 +25,10 @@ func load(t *testing.T, stage string, env map[string]string) (*Config, error) {
 }
 
 var prodEnv = map[string]string{
-	"OFC_OTP_HASH_SECRET":   strings.Repeat("s", 32),
-	"OFC_DB_PASSWORD":       "env-pw",
-	"OFC_DB_ADMIN_PASSWORD": "env-admin-pw",
+	"OFC_OTP_HASH_SECRET":          strings.Repeat("s", 32),
+	"OFC_AUTH_SIGNING_PRIVATE_KEY": "pem",
+	"OFC_DB_PASSWORD":              "env-pw",
+	"OFC_DB_ADMIN_PASSWORD":        "env-admin-pw",
 }
 
 func TestLoad_DevelopmentAcceptsFileSecrets(t *testing.T) {
@@ -54,7 +56,7 @@ func TestLoad_MissingStageDefaultsToProduction(t *testing.T) {
 }
 
 func TestLoad_ProductionRequiresEnvSecrets(t *testing.T) {
-	for _, missing := range []string{"OFC_OTP_HASH_SECRET", "OFC_DB_PASSWORD", "OFC_DB_ADMIN_PASSWORD"} {
+	for _, missing := range []string{"OFC_OTP_HASH_SECRET", "OFC_AUTH_SIGNING_PRIVATE_KEY", "OFC_DB_PASSWORD", "OFC_DB_ADMIN_PASSWORD"} {
 		env := map[string]string{}
 		for k, v := range prodEnv {
 			if k != missing {

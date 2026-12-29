@@ -5,7 +5,7 @@
     "name": "ofc-user-service.log",
     "maxSize": 50,
     "rotationtime": 1440,
-    "secretKeys": ["password", "password_hash", "token_hash", "otp", "code_hash", "token"],
+    "secretKeys": ["password", "password_hash", "token_hash", "otp", "code_hash", "token", "access_token", "refresh_token", "authorization"],
     "encoderConfig": {
       "messageKey": "message",
       "levelKey": "level",
@@ -45,6 +45,16 @@
     "writeTimeoutSeconds": 10,
     "shutdownTimeoutSeconds": 15,
     "trustedProxies": []
+  },
+  "auth": {
+    "issuer": "ofc-user-service",
+    "accessTokenTtlSeconds": 900,
+    "refreshTokenTtlSeconds": 2592000,
+    "sessionTtlSeconds": 2592000,
+    "signingKeyId": "dev",
+    "signingPrivateKey": "",
+    "maxFailedLogins": 5,
+    "lockoutSeconds": 900
   },
   "passwordSetup": {
     "tokenTtlSeconds": 3600,

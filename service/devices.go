@@ -135,3 +135,59 @@ func (s *DeviceService) RegisterPending(ctx c.Context, spID uuid.UUID, info mode
 	info.LastSeenAt = &now
 	return &info, nil
 }
+
+const upsertUserDeviceSQL = `
+INSERT INTO devices (
+    service_provider_id, user_id, client_device_id, device_name, device_type,
+    os_name, os_version, app_version, ip_address, user_agent,
+    is_trusted, status_id, last_seen_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::inet, ?, FALSE, ?, ?)
+ON CONFLICT (service_provider_id, user_id, client_device_id)
+DO UPDATE SET
+    device_name  = EXCLUDED.device_name,
+    device_type  = EXCLUDED.device_type,
+    os_name      = EXCLUDED.os_name,
+    os_version   = EXCLUDED.os_version,
+    app_version  = EXCLUDED.app_version,
+    ip_address   = EXCLUDED.ip_address,
+    user_agent   = EXCLUDED.user_agent,
+    last_seen_at = EXCLUDED.last_seen_at,
+    updated_at   = now()
+RETURNING id, status_id`
+
+func (s *DeviceService) UpsertForUser(ctx c.Context, spID, userID uuid.UUID, info models.Device) (*models.Device, error) {
+	if info.ClientDeviceID == "" {
+		return nil, models.ErrClientDeviceIDRequired
+	}
+	if info.DeviceType == "" {
+		return nil, models.ErrDeviceTypeRequired
+	}
+	activeID, err := s.statuses.IDByName(ctx, models.DeviceStatusActive)
+	if err != nil {
+		return nil, fmt.Errorf("device: resolving status: %w", err)
+	}
+	now := time.Now().UTC()
+	var rows []struct {
+		ID       uuid.UUID
+		StatusID int16
+	}
+	if err := repository.DBFrom(ctx, s.store).Raw(upsertUserDeviceSQL,
+		spID, userID, info.ClientDeviceID, info.DeviceName, info.DeviceType,
+		info.OSName, info.OSVersion, info.AppVersion, info.IPAddress, info.UserAgent,
+		activeID, now,
+	).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("device: upserting user device: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("device: upserting user device: no row returned")
+	}
+	if rows[0].StatusID != activeID {
+		return nil, models.NewAppError(models.CodeDeviceNotAllowed)
+	}
+	info.ID = rows[0].ID
+	info.ServiceProviderID = spID
+	info.UserID = &userID
+	info.StatusID = activeID
+	info.LastSeenAt = &now
+	return &info, nil
+}

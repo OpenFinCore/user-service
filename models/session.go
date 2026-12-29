@@ -1,7 +1,6 @@
 package models
 
 import (
-	"net"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,7 +24,7 @@ type UserSession struct {
 	StatusID int16          `gorm:"column:status_id;not null" json:"status_id"`
 	Status   *SessionStatus `gorm:"foreignKey:StatusID;references:ID;constraint:OnDelete:RESTRICT" json:"status,omitempty"`
 
-	IPAddress *net.IP `gorm:"column:ip_address;type:inet" json:"ip_address,omitempty"`
+	IPAddress *string `gorm:"column:ip_address;type:inet" json:"ip_address,omitempty"`
 	UserAgent *string `gorm:"column:user_agent" json:"user_agent,omitempty"`
 
 	IssuedAt  time.Time  `gorm:"column:issued_at;not null;default:now()" json:"issued_at"`

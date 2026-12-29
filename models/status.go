@@ -67,6 +67,12 @@ const (
 
 	UserStatusActive = "ACTIVE"
 
+	SessionStatusActive  = "ACTIVE"
+	SessionStatusRevoked = "REVOKED"
+
+	RefreshTokenStatusActive  = "ACTIVE"
+	RefreshTokenStatusRevoked = "REVOKED"
+
 	UserTypeStatusActive = "ACTIVE"
 
 	TwoFactorStatusDisabled = "DISABLED"

@@ -15,22 +15,6 @@ import (
 	utils "ofc-user-service/utils"
 )
 
-type UserSessionService struct {
-	*CRUDService[models.UserSession]
-}
-
-func NewUserSessionService(store repository.Store) *UserSessionService {
-	return &UserSessionService{NewCRUDService[models.UserSession](store)}
-}
-
-type RefreshTokenService struct {
-	*CRUDService[models.RefreshToken]
-}
-
-func NewRefreshTokenService(store repository.Store) *RefreshTokenService {
-	return &RefreshTokenService{NewCRUDService[models.RefreshToken](store)}
-}
-
 type AuditLogService struct{ *CRUDService[models.AuditLog] }
 
 func NewAuditLogService(store repository.Store) *AuditLogService {
@@ -56,7 +40,7 @@ func (s *AuditLogService) RecordEvent(ctx c.Context, ev AuditEvent) error {
 		Action:       ev.Action,
 		ResourceType: ev.ResourceType,
 		ResourceID:   ev.ResourceID,
-		IPAddress:    utils.ParseIP(ev.IPAddress),
+		IPAddress:    utils.IPString(ev.IPAddress),
 		UserAgent:    utils.OptionalString(utils.Truncate(strings.TrimSpace(ev.UserAgent), 512)),
 	}
 	if len(ev.Payload) > 0 {
