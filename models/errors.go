@@ -9,13 +9,14 @@ import (
 type ErrorKind string
 
 const (
-	KindValidation  ErrorKind = "VALIDATION"
-	KindNotFound    ErrorKind = "NOT_FOUND"
-	KindConflict    ErrorKind = "CONFLICT"
-	KindForbidden   ErrorKind = "FORBIDDEN"
-	KindRateLimited ErrorKind = "RATE_LIMITED"
-	KindUnavailable ErrorKind = "UNAVAILABLE"
-	KindInternal    ErrorKind = "INTERNAL"
+	KindValidation   ErrorKind = "VALIDATION"
+	KindNotFound     ErrorKind = "NOT_FOUND"
+	KindConflict     ErrorKind = "CONFLICT"
+	KindForbidden    ErrorKind = "FORBIDDEN"
+	KindUnauthorized ErrorKind = "UNAUTHORIZED"
+	KindRateLimited  ErrorKind = "RATE_LIMITED"
+	KindUnavailable  ErrorKind = "UNAVAILABLE"
+	KindInternal     ErrorKind = "INTERNAL"
 )
 
 // ResponseCode is one entry of the public response-code catalog: a unique
@@ -67,19 +68,25 @@ var (
 	CodeInvalidCountryCode            = ResponseCode{1111, KindValidation, "Country Code must be an active ISO 3166-1 alpha-2 code, e.g. PK"}
 	CodeUsernameRequired              = ResponseCode{1112, KindValidation, "Username is required"}
 	CodePasswordTokenRequired         = ResponseCode{1113, KindValidation, "Password token is required"}
+	CodeInvalidPasswordType           = ResponseCode{1114, KindValidation, "Password type must be one of PASSWORD, BIOMETRIC"}
+	CodePasswordRequired              = ResponseCode{1115, KindValidation, "Password is required"}
+	CodeLoginMethodNotAvailable       = ResponseCode{1116, KindValidation, "This login method is not available yet"}
 
 	CodeServiceProviderNotFound  = ResponseCode{2005, KindNotFound, "Service Provider not found"}
 	CodePhoneAlreadyRegistered   = ResponseCode{2001, KindConflict, "Phone Number is already registered"}
 	CodeOTPResendCooldown        = ResponseCode{2002, KindRateLimited, "Please wait before requesting another code"}
 	CodeOTPHourlyLimit           = ResponseCode{2003, KindRateLimited, "Too many codes requested for this Phone Number, try again later"}
 	CodeOTPDeliveryFailed        = ResponseCode{2004, KindUnavailable, "Could not send the verification code, please try again later"}
-	CodeDeviceNotAllowed         = ResponseCode{2006, KindForbidden, "This device cannot be used to register"}
+	CodeDeviceNotAllowed         = ResponseCode{2006, KindForbidden, "This device is not allowed"}
 	CodeInvalidOTP               = ResponseCode{2007, KindValidation, "Invalid or expired OTP"}
 	CodeTooManyFailedOTPAttempts = ResponseCode{2008, KindRateLimited, "Too many wrong attempts, please request a new code"}
 	CodeInvalidRegistrationToken = ResponseCode{2009, KindValidation, "Invalid or expired request"}
 	CodeEmailAlreadyRegistered   = ResponseCode{2010, KindConflict, "Email is already registered"}
 	CodeUsernameTaken            = ResponseCode{2011, KindConflict, "Username is already taken"}
 	CodeInvalidPasswordToken     = ResponseCode{2012, KindValidation, "Invalid or expired password link"}
+	CodeInvalidCredentials       = ResponseCode{2013, KindUnauthorized, "Invalid phone number or password"}
+	CodeAccountLocked            = ResponseCode{2014, KindForbidden, "Too many failed logins, account is temporarily locked"}
+	CodeAccountNotActive         = ResponseCode{2015, KindForbidden, "Account is not active"}
 
 	CodeInternal           = ResponseCode{5000, KindInternal, "Internal server error"}
 	CodeServiceUnavailable = ResponseCode{5001, KindUnavailable, "Service temporarily unavailable, please try again later"}

@@ -1,7 +1,6 @@
 package models
 
 import (
-	"net"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,7 +26,7 @@ type AuditLog struct {
 	ResourceType string         `gorm:"column:resource_type;size:64;not null" json:"resource_type"`
 	ResourceID   *uuid.UUID     `gorm:"column:resource_id;type:uuid" json:"resource_id,omitempty"`
 	Payload      datatypes.JSON `gorm:"column:payload;type:jsonb;not null;default:'{}'" json:"payload,omitempty"`
-	IPAddress    *net.IP        `gorm:"column:ip_address;type:inet" json:"ip_address,omitempty"`
+	IPAddress    *string        `gorm:"column:ip_address;type:inet" json:"ip_address,omitempty"`
 	UserAgent    *string        `gorm:"column:user_agent" json:"user_agent,omitempty"`
 
 	CreatedAt time.Time `gorm:"column:created_at;primaryKey;not null;default:now()" json:"created_at"`

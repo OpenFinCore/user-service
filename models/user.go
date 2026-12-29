@@ -1,7 +1,6 @@
 package models
 
 import (
-	"net"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -59,7 +58,7 @@ type User struct {
 	FailedLoginAttempts int16      `gorm:"column:failed_login_attempts;not null;default:0;check:chk_failed_login_attempts,failed_login_attempts >= 0" json:"failed_login_attempts"`
 	LockedUntil         *time.Time `gorm:"column:locked_until" json:"locked_until,omitempty"`
 	LastLoginAt         *time.Time `gorm:"column:last_login_at" json:"last_login_at,omitempty"`
-	LastLoginIP         *net.IP    `gorm:"column:last_login_ip;type:inet" json:"last_login_ip,omitempty"`
+	LastLoginIP         *string    `gorm:"column:last_login_ip;type:inet" json:"last_login_ip,omitempty"`
 
 	CreatedBy *uuid.UUID `gorm:"column:created_by;type:uuid" json:"created_by,omitempty"`
 

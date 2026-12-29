@@ -315,7 +315,7 @@ Every tenant-scoped table has an RLS policy keyed on `current_service_provider_i
 | `2000` | Success | 200 / 201 / 202 |
 | `1000–1099` | Request & headers | VALIDATION → 400, CONFLICT → 409, NOT_FOUND → 404 |
 | `1100–1199` | Input fields | VALIDATION → 400 |
-| `2001–2099` | Registration & passwords | VALIDATION → 400, FORBIDDEN → 403, NOT_FOUND → 404, CONFLICT → 409, RATE_LIMITED → 429, UNAVAILABLE → 503 |
+| `2001–2099` | Registration, passwords & login | VALIDATION → 400, UNAUTHORIZED → 401, FORBIDDEN → 403, NOT_FOUND → 404, CONFLICT → 409, RATE_LIMITED → 429, UNAVAILABLE → 503 |
 | `5000–5099` | Server | INTERNAL → 500, UNAVAILABLE → 503 |
 
 | Code | HTTP | Message |
@@ -352,18 +352,24 @@ Every tenant-scoped table has an RLS policy keyed on `current_service_provider_i
 | 1111 | 400 | Country Code must be an active ISO 3166-1 alpha-2 code, e.g. PK |
 | 1112 | 400 | Username is required |
 | 1113 | 400 | Password token is required |
+| 1114 | 400 | Password type must be one of PASSWORD, BIOMETRIC |
+| 1115 | 400 | Password is required |
+| 1116 | 400 | This login method is not available yet |
 | 2001 | 409 | Phone Number is already registered |
 | 2002 | 429 | Please wait before requesting another code |
 | 2003 | 429 | Too many codes requested for this Phone Number, try again later |
 | 2004 | 503 | Could not send the verification code, please try again later |
 | 2005 | 404 | Service Provider not found |
-| 2006 | 403 | This device cannot be used to register |
+| 2006 | 403 | This device is not allowed |
 | 2007 | 400 | Invalid or expired OTP |
 | 2008 | 429 | Too many wrong attempts, please request a new code |
 | 2009 | 400 | Invalid or expired request |
 | 2010 | 409 | Email is already registered |
 | 2011 | 409 | Username is already taken |
 | 2012 | 400 | Invalid or expired password link |
+| 2013 | 401 | Invalid phone number or password |
+| 2014 | 403 | Too many failed logins, account is temporarily locked |
+| 2015 | 403 | Account is not active |
 | 5000 | 500 | Internal server error |
 | 5001 | 503 | Service temporarily unavailable, please try again later |
 
@@ -555,11 +561,12 @@ Built:
 - [x] `POST /v1/users/register-confirm` (OTP verification, single-use registration token)
 - [x] `POST /v1/users/register` (passwordless user creation, device activation, set-password link)
 - [x] `POST /v1/users/set-password` and `POST /v1/users/forget-password` (single-use set-password links, argon2id)
+- [x] `POST /v1/users/login` — PASSWORD method, per-phone Redis lockout, EdDSA access token + refresh token + session (`docs/specifications/login-flow.md`); login methods dispatched by `password_type`
 
 To do:
 
 - [ ] A real `SMSSender` provider (non-development stages return 503 until one is wired)
-- [ ] Login and access/refresh tokens; admin-console onboarding (reuses set-password)
+- [ ] Token refresh, logout, `AuthService.RequireUser` (access-token middleware), BIOMETRIC login; admin-console onboarding (reuses set-password)
 - [ ] User authentication middleware (`AuthService.RequireUser`) and permission checks
 - [ ] Trusted-proxy handling for client IPs behind a load balancer
 - [ ] Rename `service/user-service.go` to `user_service.go`

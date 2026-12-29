@@ -37,6 +37,7 @@ type Config struct {
 	HTTP           HTTPConfig                 `json:"http"`
 	OTP            OTPConfig                  `json:"otp"`
 	PasswordSetup  PasswordSetupConfig        `json:"passwordSetup"`
+	Auth           AuthConfig                 `json:"auth"`
 	Request        RequestConfig              `json:"request"`
 	RateLimits     map[string]RateLimitConfig `json:"rateLimits"`
 	DevTenant      DevTenantConfig            `json:"devTenant"`
@@ -90,6 +91,17 @@ type PasswordSetupConfig struct {
 	TokenTTLSeconds    int    `json:"tokenTtlSeconds"`
 	LinkURL            string `json:"linkUrl"`
 	DevDefaultPassword string `json:"devDefaultPassword"`
+}
+
+type AuthConfig struct {
+	Issuer                 string `json:"issuer"`
+	AccessTokenTTLSeconds  int    `json:"accessTokenTtlSeconds"`
+	RefreshTokenTTLSeconds int    `json:"refreshTokenTtlSeconds"`
+	SessionTTLSeconds      int    `json:"sessionTtlSeconds"`
+	SigningKeyID           string `json:"signingKeyId"`
+	SigningPrivateKey      string `json:"signingPrivateKey"`
+	MaxFailedLogins        int    `json:"maxFailedLogins"`
+	LockoutSeconds         int    `json:"lockoutSeconds"`
 }
 
 // RateLimitConfig overrides one named route rate limit (see
@@ -237,6 +249,10 @@ func applyEnv(c *Config, getenv func(string) string) error {
 	str("OFC_REDIS_ADDR", &c.Redis.Addr)
 	str("OFC_REDIS_PASSWORD", &c.Redis.Password)
 	str("OFC_OTP_HASH_SECRET", &c.OTP.HashSecret)
+	str("OFC_AUTH_ISSUER", &c.Auth.Issuer)
+	str("OFC_AUTH_SIGNING_KEY_ID", &c.Auth.SigningKeyID)
+	str("OFC_AUTH_SIGNING_PRIVATE_KEY", &c.Auth.SigningPrivateKey)
+	c.Auth.SigningPrivateKey = strings.ReplaceAll(c.Auth.SigningPrivateKey, `\n`, "\n")
 	return errors.Join(errs...)
 }
 
@@ -293,6 +309,22 @@ func applyDefaults(c *Config) {
 	if c.PasswordSetup.TokenTTLSeconds <= 0 {
 		c.PasswordSetup.TokenTTLSeconds = 3600
 	}
+	a := &c.Auth
+	if a.AccessTokenTTLSeconds <= 0 {
+		a.AccessTokenTTLSeconds = 900
+	}
+	if a.SessionTTLSeconds <= 0 {
+		a.SessionTTLSeconds = 30 * 24 * 3600
+	}
+	if a.RefreshTokenTTLSeconds <= 0 {
+		a.RefreshTokenTTLSeconds = a.SessionTTLSeconds
+	}
+	if a.MaxFailedLogins <= 0 {
+		a.MaxFailedLogins = 5
+	}
+	if a.LockoutSeconds <= 0 {
+		a.LockoutSeconds = 900
+	}
 	if c.OTP.Length <= 0 {
 		c.OTP.Length = 6
 	}
@@ -336,6 +368,19 @@ func validate(c *Config) error {
 	if _, err := parsePrefixes(c.HTTP.TrustedProxies); err != nil {
 		fail("http.trustedProxies: %v", err)
 	}
+	a := c.Auth
+	if strings.TrimSpace(a.Issuer) == "" {
+		fail("auth.issuer (or OFC_AUTH_ISSUER) is required")
+	}
+	if strings.TrimSpace(a.SigningKeyID) == "" {
+		fail("auth.signingKeyId (or OFC_AUTH_SIGNING_KEY_ID) is required")
+	}
+	if a.AccessTokenTTLSeconds >= a.SessionTTLSeconds {
+		fail("auth.accessTokenTtlSeconds must be shorter than auth.sessionTtlSeconds")
+	}
+	if a.RefreshTokenTTLSeconds > a.SessionTTLSeconds {
+		fail("auth.refreshTokenTtlSeconds must not exceed auth.sessionTtlSeconds")
+	}
 	for name, rl := range c.RateLimits {
 		if rl.Limit <= 0 || rl.WindowSeconds <= 0 {
 			fail("rateLimits.%s: limit and windowSeconds must be positive", name)
@@ -349,6 +394,9 @@ func validate(c *Config) error {
 			fail("OFC_OTP_HASH_SECRET must be set in the environment outside development")
 		} else if len(c.OTP.HashSecret) < minSecretLength {
 			fail("OFC_OTP_HASH_SECRET must be at least %d characters", minSecretLength)
+		}
+		if !c.fromEnv["OFC_AUTH_SIGNING_PRIVATE_KEY"] {
+			fail("OFC_AUTH_SIGNING_PRIVATE_KEY (PEM Ed25519 private key) must be set in the environment outside development")
 		}
 		if !c.fromEnv["OFC_DB_PASSWORD"] {
 			fail("OFC_DB_PASSWORD must be set in the environment outside development")

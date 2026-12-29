@@ -38,6 +38,7 @@ func New(container *service.Container) http.Handler {
 	root.Handle("/", newAPI(container.Auth, Handler{
 		Registration: handlers.NewRegistrationHandler(container.Registration, container.Config),
 		Password:     handlers.NewPasswordHandler(container.Passwords),
+		Login:        handlers.NewLoginHandler(container.Login),
 	}))
 	return root
 }
@@ -45,6 +46,7 @@ func New(container *service.Container) http.Handler {
 type Handler struct {
 	Registration *handlers.RegistrationHandler
 	Password     *handlers.PasswordHandler
+	Login        *handlers.LoginHandler
 }
 
 // newAPI mounts every API group behind the global middleware
@@ -55,6 +57,7 @@ func newAPI(auth *service.AuthService, handler Handler) http.Handler {
 
 	registerRegistrationRoutes(api, auth, handler.Registration, urlPrefixV1)
 	registerPasswordRoutes(api, auth, handler.Password, urlPrefixV1)
+	loginRoutes(api, auth, handler.Login, urlPrefixV1)
 
 	api.Handle("/", auth.NotFound())
 	return auth.Common(api)

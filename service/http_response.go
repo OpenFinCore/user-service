@@ -21,13 +21,14 @@ type Response struct {
 }
 
 var httpStatusByKind = map[models.ErrorKind]int{
-	models.KindValidation:  http.StatusBadRequest,
-	models.KindNotFound:    http.StatusNotFound,
-	models.KindConflict:    http.StatusConflict,
-	models.KindForbidden:   http.StatusForbidden,
-	models.KindRateLimited: http.StatusTooManyRequests,
-	models.KindUnavailable: http.StatusServiceUnavailable,
-	models.KindInternal:    http.StatusInternalServerError,
+	models.KindValidation:   http.StatusBadRequest,
+	models.KindNotFound:     http.StatusNotFound,
+	models.KindConflict:     http.StatusConflict,
+	models.KindForbidden:    http.StatusForbidden,
+	models.KindUnauthorized: http.StatusUnauthorized,
+	models.KindRateLimited:  http.StatusTooManyRequests,
+	models.KindUnavailable:  http.StatusServiceUnavailable,
+	models.KindInternal:     http.StatusInternalServerError,
 }
 
 // WriteSuccess writes data in the success envelope (code 2000).

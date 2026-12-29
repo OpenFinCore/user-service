@@ -21,6 +21,8 @@ var catalog = []models.ResponseCode{
 	models.CodeInvalidOTP, models.CodeTooManyFailedOTPAttempts, models.CodeInvalidRegistrationToken,
 	models.CodeEmailAlreadyRegistered, models.CodeUsernameTaken,
 	models.CodeUsernameRequired, models.CodePasswordTokenRequired, models.CodeInvalidPasswordToken,
+	models.CodeInvalidPasswordType, models.CodePasswordRequired, models.CodeLoginMethodNotAvailable,
+	models.CodeInvalidCredentials, models.CodeAccountLocked, models.CodeAccountNotActive,
 	models.CodeServiceProviderNotFound, models.CodePhoneAlreadyRegistered,
 	models.CodeOTPResendCooldown, models.CodeOTPHourlyLimit, models.CodeOTPDeliveryFailed, models.CodeDeviceNotAllowed,
 	models.CodeInternal, models.CodeServiceUnavailable,

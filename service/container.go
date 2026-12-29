@@ -54,6 +54,8 @@ type Container struct {
 	OTPs         *OTPService
 	Registration *RegistrationService
 	Passwords    *PasswordService
+	Login        *LoginService
+	Tokens       *TokenSigner
 
 	Seeds SeedsService
 }
@@ -67,6 +69,8 @@ func NewServiceContainer() *Container {
 	deviceStatuses := NewDeviceStatusService(store)
 	userTypeStatuses := NewUserTypeStatusService(store)
 	passwordTokenStatuses := NewPasswordResetTokenStatusService(store)
+	sessionStatuses := NewSessionStatusService(store)
+	refreshTokenStatuses := NewRefreshTokenStatusService(store)
 
 	container := &Container{
 		Store:  store,
@@ -78,8 +82,8 @@ func NewServiceContainer() *Container {
 		TwoFactorStatuses:          NewTwoFactorStatusService(store),
 		UserStatuses:               NewUserStatusService(store),
 		DeviceStatuses:             deviceStatuses,
-		SessionStatuses:            NewSessionStatusService(store),
-		RefreshTokenStatuses:       NewRefreshTokenStatusService(store),
+		SessionStatuses:            sessionStatuses,
+		RefreshTokenStatuses:       refreshTokenStatuses,
 		PasswordResetTokenStatuses: passwordTokenStatuses,
 
 		ServiceProviders: NewServiceProviderService(store, serviceProviderStatuses),
@@ -91,8 +95,8 @@ func NewServiceContainer() *Container {
 		Users:            NewUserService(store),
 
 		Devices:             NewDeviceService(store, deviceStatuses),
-		UserSessions:        NewUserSessionService(store),
-		RefreshTokens:       NewRefreshTokenService(store),
+		UserSessions:        NewUserSessionService(store, sessionStatuses),
+		RefreshTokens:       NewRefreshTokenService(store, refreshTokenStatuses),
 		PasswordResetTokens: NewPasswordResetTokenService(store, passwordTokenStatuses),
 		AuditLogs:           NewAuditLogService(store),
 	}
@@ -160,7 +164,32 @@ func NewServiceContainer() *Container {
 		config,
 	)
 
+	tokens, err := NewTokenSigner(config.Auth)
+	if err != nil {
+		panic(err)
+	}
+	container.Tokens = tokens
+	container.Login = NewLoginService(
+		store,
+		container.ServiceProviders,
+		container.Users,
+		container.UserStatuses,
+		container.Devices,
+		container.UserSessions,
+		container.RefreshTokens,
+		tokens,
+		NewLoginAttemptService(container.Redis, config.Auth.MaxFailedLogins, time.Duration(config.Auth.LockoutSeconds)*time.Second),
+		container.AuditLogs,
+		LoginPolicy{
+			SessionTTL:      time.Duration(config.Auth.SessionTTLSeconds) * time.Second,
+			RefreshTokenTTL: time.Duration(config.Auth.RefreshTokenTTLSeconds) * time.Second,
+		},
+	)
+
 	if config.IsDevelopment() {
+		if config.Auth.SigningPrivateKey == "" {
+			logger.LogWarning("", "auth.signingPrivateKey is empty: using a throwaway signing key, access tokens stop verifying after a restart.")
+		}
 		logger.LogWarning("", "stage is DEVELOPMENT: OTPs are returned in API responses and the dev tenant is enabled. Never run this stage in production.")
 	}
 	return container

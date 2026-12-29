@@ -11,6 +11,7 @@ import (
 	c "ofc-user-service/context"
 	"ofc-user-service/models"
 	"ofc-user-service/repository"
+	utils "ofc-user-service/utils"
 )
 
 type UserService struct{ *CRUDService[models.User] }
@@ -76,4 +77,28 @@ func (s *UserService) SetPassword(ctx c.Context, userID uuid.UUID, passwordHash,
 		return false, err
 	}
 	return n == 1, nil
+}
+
+func (s *UserService) RecordFailedLogin(ctx c.Context, userID uuid.UUID) (int, error) {
+	var counts []int
+	if err := repository.DBFrom(ctx, s.store).Raw(`
+UPDATE users SET failed_login_attempts = failed_login_attempts + 1, updated_at = now()
+WHERE id = ? AND deleted_at IS NULL
+RETURNING failed_login_attempts`, userID).Scan(&counts).Error; err != nil {
+		return 0, fmt.Errorf("user: recording failed login: %w", err)
+	}
+	if len(counts) == 0 {
+		return 0, nil
+	}
+	return counts[0], nil
+}
+
+func (s *UserService) RecordSuccessfulLogin(ctx c.Context, userID uuid.UUID, ip string) error {
+	if err := repository.DBFrom(ctx, s.store).Exec(`
+UPDATE users
+SET failed_login_attempts = 0, locked_until = NULL, last_login_at = now(), last_login_ip = ?::inet, updated_at = now()
+WHERE id = ? AND deleted_at IS NULL`, utils.IPString(ip), userID).Error; err != nil {
+		return fmt.Errorf("user: recording successful login: %w", err)
+	}
+	return nil
 }
