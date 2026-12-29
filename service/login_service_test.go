@@ -265,6 +265,8 @@ func newLoginHarness(t *testing.T) *loginHarness {
 		audit:            h.audit,
 		policy:           LoginPolicy{SessionTTL: 30 * 24 * time.Hour, RefreshTokenTTL: 30 * 24 * time.Hour},
 		dummyHash:        loginPasswordHashDummy(),
+		hashSlots:        make(chan struct{}, 2),
+		hashWait:         time.Second,
 		now:              func() time.Time { return now },
 	}
 	h.svc.methods = map[string]loginMethod{models.PasswordTypePassword: h.svc.loginWithPassword}
@@ -823,5 +825,95 @@ func TestLoginDevice_OptionalFieldsAndUserAgent(t *testing.T) {
 	empty := loginDevice(models.DeviceHeaders{ClientDeviceID: "d", DeviceType: "WEB"}, LoginInput{})
 	if empty.UserAgent != nil || empty.IPAddress != nil {
 		t.Fatalf("empty network details must be nil, got %+v", empty)
+	}
+}
+
+// ---- password check slots ------------------------------------------------
+
+func TestLoginPassword_OverloadedHashSlotsFailFastWith503(t *testing.T) {
+	h := newLoginHarness(t)
+	h.svc.hashSlots = make(chan struct{}, 1)
+	h.svc.hashSlots <- struct{}{} // the only slot is busy
+	h.svc.hashWait = 20 * time.Millisecond
+
+	res, err := h.login(loginPassword)
+	wantAppError(t, err, models.CodeServiceUnavailable)
+	if appErr, _ := models.AsAppError(err); appErr.RetryAfter != time.Second {
+		t.Fatalf("want Retry-After 1s, got %v", appErr.RetryAfter)
+	}
+	h.wantNoSession(t, res)
+	if h.attempts.released != 1 || h.users.failedCalls != 0 {
+		t.Fatalf("overload is not a wrong password: released=%d failed=%d", h.attempts.released, h.users.failedCalls)
+	}
+}
+
+func TestLoginPassword_CancelledWhileWaitingForSlot(t *testing.T) {
+	h := newLoginHarness(t)
+	h.svc.hashSlots = make(chan struct{}, 1)
+	h.svc.hashSlots <- struct{}{}
+	h.svc.hashWait = time.Minute
+
+	base, cancel := context.WithCancel(context.Background())
+	cancel()
+	ctx := c.NewContext(base).WithServiceProviderID(h.tenant).WithDeviceMetaData(testDevice)
+	_, err := h.svc.Login(ctx, passwordInput(loginPassword))
+	if !errors.Is(err, context.Canceled) || isAppError(err) {
+		t.Fatalf("want wrapped context.Canceled, got %v", err)
+	}
+	if h.attempts.released != 1 {
+		t.Fatal("a cancelled request gives its attempt back")
+	}
+}
+
+func TestLoginPassword_SlotsBoundConcurrentChecks(t *testing.T) {
+	h := newLoginHarness(t)
+	const slots, n = 2, 12
+	h.svc.hashSlots = make(chan struct{}, slots)
+	h.svc.hashWait = time.Minute
+
+	var wg sync.WaitGroup
+	var peak, cur, ok int32
+	var mu sync.Mutex
+	errs := make(chan error, n)
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := h.svc.acquireHashSlot(h.ctx()); err != nil {
+				errs <- err
+				return
+			}
+			mu.Lock()
+			cur++
+			peak = max(peak, cur)
+			mu.Unlock()
+			time.Sleep(5 * time.Millisecond)
+			mu.Lock()
+			cur--
+			ok++
+			mu.Unlock()
+			h.svc.releaseHashSlot()
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if peak > slots || ok != n {
+		t.Fatalf("peak concurrent checks %d (max %d), completed %d/%d", peak, slots, ok, n)
+	}
+	if len(h.svc.hashSlots) != 0 {
+		t.Fatal("every slot must be released")
+	}
+}
+
+func TestPasswordCheckSlots(t *testing.T) {
+	if n := passwordCheckSlots(); n < 2 {
+		t.Fatalf("want at least 2 slots, got %d", n)
+	}
+	s := NewLoginService(&fakeStore{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, LoginPolicy{})
+	if cap(s.hashSlots) != passwordCheckSlots() || s.hashWait != 5*time.Second {
+		t.Fatalf("slots %d wait %s", cap(s.hashSlots), s.hashWait)
 	}
 }

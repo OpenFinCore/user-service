@@ -360,7 +360,7 @@ Every tenant-scoped table has an RLS policy keyed on `current_service_provider_i
 | 2003 | 429 | Too many codes requested for this Phone Number, try again later |
 | 2004 | 503 | Could not send the verification code, please try again later |
 | 2005 | 404 | Service Provider not found |
-| 2006 | 403 | This device cannot be used to register |
+| 2006 | 403 | This device is not allowed |
 | 2007 | 400 | Invalid or expired OTP |
 | 2008 | 429 | Too many wrong attempts, please request a new code |
 | 2009 | 400 | Invalid or expired request |

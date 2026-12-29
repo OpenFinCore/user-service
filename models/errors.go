@@ -77,7 +77,7 @@ var (
 	CodeOTPResendCooldown        = ResponseCode{2002, KindRateLimited, "Please wait before requesting another code"}
 	CodeOTPHourlyLimit           = ResponseCode{2003, KindRateLimited, "Too many codes requested for this Phone Number, try again later"}
 	CodeOTPDeliveryFailed        = ResponseCode{2004, KindUnavailable, "Could not send the verification code, please try again later"}
-	CodeDeviceNotAllowed         = ResponseCode{2006, KindForbidden, "This device cannot be used to register"}
+	CodeDeviceNotAllowed         = ResponseCode{2006, KindForbidden, "This device is not allowed"}
 	CodeInvalidOTP               = ResponseCode{2007, KindValidation, "Invalid or expired OTP"}
 	CodeTooManyFailedOTPAttempts = ResponseCode{2008, KindRateLimited, "Too many wrong attempts, please request a new code"}
 	CodeInvalidRegistrationToken = ResponseCode{2009, KindValidation, "Invalid or expired request"}

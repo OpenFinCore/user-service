@@ -131,7 +131,7 @@ Middleware order: global (recover, access log, client IP, request guard) → `lo
 
 1. **Reserve an attempt** — `LoginAttemptService.Reserve(tenant, phone)`, before any database or hashing work. Locked → **2014** with `Retry-After`. Counts every phone, registered or not.
 2. **Read** (one `RunInTx`): `ServiceProviderService.GetActiveByID` (nil → **2005**), `UserService.FindByPhone`.
-3. **Password** — argon2id, outside any transaction. No user, or no password set yet → a dummy hash (made once at startup) is checked instead, so the cost is the same, and the result is false.
+3. **Password** — argon2id, outside any transaction, at most one check per CPU at a time (`hashSlots`; each check holds 19 MiB). No slot within 5 s → **5001** with `Retry-After: 1` (load shedding; the attempt is given back). No user, or no password set yet → a dummy hash (made once at startup) is checked instead, so the cost is the same, and the result is false.
 4. **Wrong password**:
    - existing user: `UserService.RecordFailedLogin` (`users.failed_login_attempts + 1`, for support views) and audit `login.failed`, in their own transaction; best effort (failures logged), so the answer never differs between known and unknown phones;
    - `LockIfExhausted`: if this was the last allowed attempt, lock the phone → **2014** + `Retry-After`; otherwise **2013**.
@@ -190,7 +190,7 @@ Opaque 256-bit random value (base64url); `refresh_tokens.token_hash = sha256(tok
 | **2014** | **403** | Too many failed attempts for this phone, or admin lock (`users.locked_until`) (+ `Retry-After`) |
 | **2015** | **403** | Correct password, account not ACTIVE (LOCKED, SUSPENDED, DEACTIVATED, INVITED) |
 | 5000 | 500 | Database error (no internal text returned) |
-| 5001 | 503 | Redis down (lockout or rate limit) |
+| 5001 | 503 | Redis down (lockout or rate limit), or password checks saturated for 5 s (+ `Retry-After: 1`) |
 
 ---
 
@@ -225,6 +225,7 @@ No schema change. Columns used: `users.failed_login_attempts`, `locked_until`, `
 | Failure bookkeeping best effort | A database error can't turn a 2013 into a 500 that reveals the account |
 | Internal failures release the attempt | An outage can't lock users out |
 | Password hashed outside transactions; ≤ 128 chars | No pooled connection held during argon2id; no oversized-input DoS |
+| At most one password check per CPU; 5 s wait, then 503 | argon2id holds 19 MiB per check: memory stays bounded however many logins arrive at once, and overload is shed instead of queued forever |
 | EdDSA, algorithm pinned, `iss` and `typ` checked | No `alg: none` / algorithm-confusion; tokens from another issuer or of another type are rejected |
 | Access token signed before commit | A failed commit never hands out a token |
 | One open session per user and device | A new login on a device revokes the previous one and its refresh tokens |
@@ -287,15 +288,36 @@ Also checked with throwaway tests: lockout script (burst, sequential lock, expir
 
 ---
 
+### 11.1 Load test — 2026-12-29
+
+Local machine (16 CPUs, Windows), `stage: development`, Postgres and Redis in Docker, `login:ip` / `login:device` raised to 10M/h, 200 seeded users, unique `X-Request-ID` per request; Go load generator kept outside the repo. Numbers are for this machine (load generator on the same host), not a capacity plan.
+
+| Scenario | VUs | Requests | Throughput | p50 / p95 / p99 | Result |
+| --- | --- | --- | --- | --- | --- |
+| Valid logins | 1 | 264 | 18/s | 56 / 64 / 70 ms | all 200 |
+| Valid logins | 10 | 1,554 | 104/s | 94 / 117 / 149 ms | all 200 |
+| Valid logins | 100 | 1,796 | 120/s | 0.84 / 1.23 / 1.51 s | all 200 |
+| Mixed (30% valid, 70% unknown phones) | 25 | 2,070 | 138/s | 168 / 286 / 338 ms | 200 / 2013 only |
+| Hot key: one phone, wrong password | 100 | 17,628 | 1,763/s | 58 / 102 / 177 ms | exactly 4 × 2013 then 2014; `failed_login_attempts` = 5 |
+| 30 parallel logins, same user + device | 30 | 30 | — | — | 1 active session, 1 active refresh token |
+
+- Throughput is bound by argon2id (CPU), as intended; locked phones are answered from Redis only.
+- Memory: without a bound on concurrent checks it grew with concurrency (71 MB idle → 750 MB at 25 VUs). With one slot per CPU it levels off at ~0.8 GB (peak ~1.1 GB) from 100 to 300 VUs. Set `GOMEMLIMIT` in the deployment to keep GC overhead within the container limit.
+- At 300 VUs the client saw "connection actively refused": the Windows accept backlog (~200) on the dev machine, not a service error (none at 200 VUs; no server errors logged).
+- After the runs: no device with more than one active session, no `revoked_at < issued_at`, no active refresh token on a revoked session, zero ERROR lines.
+
 ## 12. Changelog
 
 | Date | Change |
 | --- | --- |
+| 2026-12-29 | Audit: at most one password check per CPU (5 s wait, then 503); login errors wrapped and logged once; 2006 message no longer mentions registration; Go toolchain 1.27.5, pgx 5.9.2, x/text 0.41.0 (govulncheck clean); load test recorded (§11.1). |
 | 2026-12-29 | Automated tests added (96.9% flow coverage). Response carries `tokens` / `challenge` only (no `status` field). Session revocation clamps `revoked_at` to `issued_at` (clock-skew fix). |
 | 2026-12-29 | Spec created. `POST /v1/users/login` with the PASSWORD method: per-phone Redis lockout, EdDSA access tokens, opaque refresh tokens, one session per device. Method dispatch by `password_type`; BIOMETRIC reserved (1116). Codes 1114–1116, 2013–2015; HTTP 401 kind. `auth` config block. `inet` model fields switched to `*string`. |
 
 ### Open items
 
+- [ ] Reject requests that repeat `X-Service-Provider-ID` / `X-Request-ID` (today the first value is used; shared middleware, all routes)
+- [ ] Decide whether login should also require the user's role / user type to be active
 - [x] Automated tests (§11)
 - [ ] `POST /v1/users/token/refresh` — rotation, reuse detection (revoke the session), `ROTATED` / `EXPIRED` statuses
 - [ ] `POST /v1/users/logout` and `AuthService.RequireUser` middleware (verify JWT, tenant claim = header, revoked-session check)
@@ -303,4 +325,3 @@ Also checked with throwaway tests: lockout script (burst, sequential lock, expir
 - [ ] JWKS / public-key endpoint for other services
 - [ ] New-device verification (OTP) instead of activating unknown devices on login
 - [ ] Clean-up job for expired sessions and refresh tokens
-- [ ] `login()` tenant / user lookup logs errors and returns them unwrapped (logged again by `WriteError`); wrap with `fmt.Errorf("login: …: %w", err)` per the guide, and log "service provider not found" as INFO, not ERROR

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -81,7 +82,20 @@ type LoginService struct {
 	// dummyHash is checked when the phone is unknown or has no password yet,
 	// so those answers take as long as a wrong password.
 	dummyHash string
+	// hashSlots bounds concurrent password checks: each argon2id check
+	// holds 19 MiB, so without a bound memory grows with the number of
+	// concurrent logins. Throughput is CPU-bound anyway. A request that
+	// can't get a slot within hashWait answers CodeServiceUnavailable.
+	hashSlots chan struct{}
+	hashWait  time.Duration
 	now       func() time.Time
+}
+
+// passwordCheckSlots is how many password checks run at once: one per CPU
+// (an argon2id check with p=1 keeps one core busy, so more slots add
+// memory, ~19 MiB each, but no throughput).
+func passwordCheckSlots() int {
+	return max(2, runtime.GOMAXPROCS(0))
 }
 
 func NewLoginService(
@@ -110,6 +124,8 @@ func NewLoginService(
 		audit:            auditLogs,
 		policy:           policy,
 		dummyHash:        newDummyPasswordHash(),
+		hashSlots:        make(chan struct{}, passwordCheckSlots()),
+		hashWait:         5 * time.Second,
 		now:              time.Now,
 	}
 	s.methods = map[string]loginMethod{
@@ -187,26 +203,26 @@ func (s *LoginService) login(ctx c.Context, spID uuid.UUID, deviceInfo models.De
 	err := repository.RunInTx(ctx, s.store, func(ctx c.Context) error {
 		sp, err := s.serviceProviders.GetActiveByID(ctx, spID)
 		if err != nil {
-			logger.LogError(ctx.Session(), fmt.Sprintf("login: Error in GetActiveByID , found err: %s", err))
-			return err
+			return fmt.Errorf("login: loading tenant: %w", err)
 		}
 		if sp == nil {
-			logger.LogError(ctx.Session(), "login: Service provider not found")
 			return models.NewAppError(models.CodeServiceProviderNotFound)
 		}
 		user, err = s.users.FindByPhone(ctx, spID, in.PhoneNumber)
 		if err != nil {
-			logger.LogError(ctx.Session(), fmt.Sprintf("login: Error in FindByPhone , found err: %s", err))
-			return err
+			return fmt.Errorf("login: finding user: %w", err)
 		}
 		return nil
 	})
 	if err != nil {
-		logger.LogError(ctx.Session(), fmt.Sprintf("login: Error in txn , found err: %s", err))
 		return nil, err
 	}
 
-	if !s.passwordMatches(ctx, user, in.Password) {
+	matches, err := s.passwordMatches(ctx, user, in.Password)
+	if err != nil {
+		return nil, err
+	}
+	if !matches {
 		return nil, s.rejectWrongPassword(ctx, spID, user, phone, deviceInfo.ClientDeviceID, in, attempt)
 	}
 
@@ -292,7 +308,31 @@ func (s *LoginService) login(ctx c.Context, spID uuid.UUID, deviceInfo models.De
 	return res, nil
 }
 
-func (s *LoginService) passwordMatches(ctx c.Context, user *models.User, password string) bool {
+// acquireHashSlot waits for a password-check slot; release it with
+// releaseHashSlot. Overload (no slot within hashWait) fails with
+// CodeServiceUnavailable; a cancelled request with a wrapped error.
+func (s *LoginService) acquireHashSlot(ctx c.Context) error {
+	timer := time.NewTimer(s.hashWait)
+	defer timer.Stop()
+	select {
+	case s.hashSlots <- struct{}{}:
+		return nil
+	case <-timer.C:
+		return models.NewAppError(models.CodeServiceUnavailable).WithRetryAfter(time.Second).
+			WithCause(fmt.Errorf("login: no password check slot within %s", s.hashWait))
+	case <-stdContext(ctx).Done():
+		return fmt.Errorf("login: waiting for password check slot: %w", stdContext(ctx).Err())
+	}
+}
+
+func (s *LoginService) releaseHashSlot() { <-s.hashSlots }
+
+func (s *LoginService) passwordMatches(ctx c.Context, user *models.User, password string) (bool, error) {
+	if err := s.acquireHashSlot(ctx); err != nil {
+		return false, err
+	}
+	defer s.releaseHashSlot()
+
 	hash, real := s.dummyHash, false
 	if user != nil && user.PasswordHash != "" {
 		hash, real = user.PasswordHash, true
@@ -302,9 +342,9 @@ func (s *LoginService) passwordMatches(ctx c.Context, user *models.User, passwor
 		if real {
 			logger.LogError(ctx.Session(), fmt.Errorf("login: stored password hash for user %s is unreadable: %w", user.ID, err))
 		}
-		return false
+		return false, nil
 	}
-	return ok && real
+	return ok && real, nil
 }
 
 func (s *LoginService) rejectWrongPassword(ctx c.Context, spID uuid.UUID, user *models.User, phone, clientDeviceID string, in LoginInput, attempt int) error {
@@ -312,7 +352,6 @@ func (s *LoginService) rejectWrongPassword(ctx c.Context, spID uuid.UUID, user *
 		err := repository.RunInTx(ctx, s.store, func(ctx c.Context) error {
 			count, err := s.users.RecordFailedLogin(ctx, user.ID)
 			if err != nil {
-				logger.LogError(ctx.Session(), fmt.Sprintf("login: Error in RecordFailedLogin , found err: %s", err))
 				return err
 			}
 			return s.audit.RecordEvent(ctx.WithActorID(user.ID), AuditEvent{
