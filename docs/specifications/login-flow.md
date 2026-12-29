@@ -26,12 +26,12 @@ Accounts are created passwordless by registration; the user sets a password thro
 
 ## 2. Login methods
 
-The request's `password_type` selects the method. All methods share one endpoint, one request contract and one response envelope; clients branch on the response `status`, not on the method.
+The request's `password_type` selects the method. All methods share one endpoint, one request contract and one response envelope; clients branch on which object the response carries — `tokens` (logged in) or `challenge` (answer it on the method's verify endpoint) — not on the method.
 
-| `password_type` | What the client sends | Response `status` | Status |
+| `password_type` | What the client sends | Response `data` | Status |
 | --- | --- | --- | --- |
-| `PASSWORD` | `password` | `AUTHENTICATED` + `tokens` | ✅ Built |
-| `BIOMETRIC` | nothing secret | `CHALLENGE_REQUIRED` + `challenge`, answered on a verify endpoint | ⏳ Planned (answers 1116 today) |
+| `PASSWORD` | `password` | `tokens` | ✅ Built |
+| `BIOMETRIC` | nothing secret | `challenge`, answered on a verify endpoint | ⏳ Planned (answers 1116 today) |
 
 ```mermaid
 flowchart LR
@@ -69,7 +69,7 @@ The server never sees a fingerprint or face. The device holds a key pair whose p
 | --- | --- |
 | `router/login_router.go` | Route + middleware chain |
 | `handlers/login_handler.go` | Decode, validate, respond (`Cache-Control: no-store`) |
-| `models/login.go` | `LoginRequest` (+ per-method validation), `LoginResponse`, `LoginTokens`, `LoginChallenge`, status constants |
+| `models/login.go` | `LoginRequest` (+ per-method validation), `LoginResponse` (`tokens` or `challenge`), `LoginTokens`, `LoginChallenge` |
 | `service/login_service.go` | `LoginService`: method dispatch, `loginWithPassword`, shared session opening |
 | `service/login_attempt_service.go` | Per-phone attempt counter and lockout in Redis (Lua) |
 | `service/token_service.go` | `TokenSigner`: sign / verify access tokens (EdDSA) |
@@ -115,14 +115,12 @@ Middleware order: global (recover, access log, client IP, request guard) → `lo
 ```json
 // 200, PASSWORD
 { "code": 2000, "message": "Success",
-  "data": { "status": "AUTHENTICATED", "password_type": "PASSWORD",
-            "tokens": { "access_token": "<JWT>", "token_type": "Bearer", "expires_in": 900,
+  "data": { "tokens": { "access_token": "<JWT>", "token_type": "Bearer", "expires_in": 900,
                         "refresh_token": "<opaque>", "refresh_expires_in": 2592000 } } }
 
 // 200, BIOMETRIC (planned)
 { "code": 2000, "message": "Success",
-  "data": { "status": "CHALLENGE_REQUIRED", "password_type": "BIOMETRIC",
-            "challenge": { "challenge_id": "…", "nonce": "…", "expires_at": "…", "expires_in": 120 } } }
+  "data": { "challenge": { "challenge_id": "…", "nonce": "…", "expires_at": "…", "expires_in": 120 } } }
 ```
 
 `devices.id`, the session id and user fields are never returned; the session id is inside the access token (`sid`).
@@ -141,7 +139,7 @@ Middleware order: global (recover, access log, client IP, request guard) → `lo
 6. **Open the session** (one `RunInTx`; any failure rolls everything back):
    1. `UserService.RecordSuccessfulLogin` — attempts to 0, `locked_until` cleared, `last_login_at`, `last_login_ip`.
    2. `DeviceService.UpsertForUser` — `INSERT … ON CONFLICT` on `uq_devices_user_device`; new device → `ACTIVE`; an existing `BLOCKED` / `REVOKED` device → **2006** (its status is never changed here).
-   3. `UserSessionService.RevokeActiveForDevice` + `RefreshTokenService.RevokeForSessions` — the previous session on this device and its refresh tokens are revoked.
+   3. `UserSessionService.RevokeActiveForDevice` + `RefreshTokenService.RevokeForSessions` — the previous session on this device and its refresh tokens are revoked (`revoked_at = GREATEST(now(), issued_at)`, so app/DB clock skew can't break `chk_session_revoked`).
    4. `UserSessionService.Start` — `ACTIVE`, `expires_at = now + auth.sessionTtlSeconds`.
    5. `RefreshTokenService.Issue` — 32 random bytes (base64url), only `sha256` stored, `expires_at = min(now + refreshTtl, session expiry)`.
    6. `TokenSigner.SignAccess` — signed **before commit**, so a failed commit hands out nothing.
@@ -264,7 +262,7 @@ Generate a key: `openssl genpkey -algorithm ed25519 -out ofc-signing.pem`.
 
 | # | Scenario | Result |
 | --- | --- | --- |
-| 1 | Correct password | 200 `AUTHENTICATED`, `expires_in` 900, `Cache-Control: no-store` |
+| 1 | Correct password | 200 with `tokens`, `expires_in` 900, `Cache-Control: no-store` |
 | 2 | Second login (reads `last_login_ip`) | 200; previous session and refresh token REVOKED |
 | 3 | 4 wrong passwords | 401 / 2013 each |
 | 4 | 5th wrong password | 403 / 2014, `Retry-After: 900` |
@@ -276,7 +274,16 @@ Generate a key: `openssl genpkey -algorithm ed25519 -out ofc-signing.pem`.
 
 Also checked with throwaway tests: lockout script (burst, sequential lock, expiry, release, reset, TTL on every key, Redis down → 5001); signer (round trip, `kid`/`alg`, wrong issuer, `alg: none`, HS256, expired → rejected).
 
-**Automated tests: to be added** (per CLAUDE.md test table): `service/login_service_test.go` with fakes, `service/login_attempt_service_test.go` (miniredis + concurrency), `service/token_service_test.go`, `router/login_routes_test.go`, `conf` validation cases for the `auth` block.
+**Automated tests** — login flow statement coverage **96.9%** (2026-12-29, with `make test-integration` DSN; the 9 uncovered statements are `crypto/rand` / signing failure branches):
+
+| File | Covers |
+| --- | --- |
+| `service/login_service_test.go` | Fakes for every dependency: dispatch (unknown type 1114, unimplemented 1116, registered method), success (every step's input, refresh capped at session, audit), lockout, indistinguishable 2013 (wrong password, unknown phone, no password, unreadable hash), best-effort failure bookkeeping, last attempt → 2014, admin lock / not active only after a correct password, every internal failure releases the attempt and rolls back, blocked device |
+| `service/login_attempt_service_test.go` | miniredis: counts and TTLs, tenant/phone scoping, lock / unlock / window expiry, burst past the limit, release, reset keeps the lock, **50 goroutines → exactly 5 allowed**, Redis down → 5001 |
+| `service/token_service_test.go` | Config and key errors, PEM key loading, throwaway key, wire format (`alg`/`kid`, standard claim names, no PII), expiry with 30 s leeway; rejects other key, wrong issuer, wrong `typ`, no `exp`, future `iat`, `alg: none`, HS256 confusion, tampered payload; refresh token randomness and sha256 |
+| `service/login_integration_test.go` | Real Postgres as `ofc_app` (skipped without `OFC_TEST_DATABASE_DSN`): `FindByPhone` + RLS, failed/successful login bookkeeping with IPv4/IPv6/invalid IPs, device upsert (same row, per user, BLOCKED/REVOKED → 2006 unchanged, other tenant rejected), sessions and refresh tokens (hash only, revoke), DB errors wrapped, **full login end to end** with the real services |
+| `router/login_routes_test.go` | Real middleware + handler: success envelope and `no-store`, what reaches the service, every body error, required headers, ms timestamp, replay 1007, error → HTTP mapping with `Retry-After`, `login:device` / `login:ip` limits |
+| `models/login_test.go`, `conf/config_test.go` | Request validation per type (normalise then validate, rune-based length); `auth` defaults, env overrides, validation, signing key from file refused outside development |
 
 ---
 
@@ -284,11 +291,12 @@ Also checked with throwaway tests: lockout script (burst, sequential lock, expir
 
 | Date | Change |
 | --- | --- |
+| 2026-12-29 | Automated tests added (96.9% flow coverage). Response carries `tokens` / `challenge` only (no `status` field). Session revocation clamps `revoked_at` to `issued_at` (clock-skew fix). |
 | 2026-12-29 | Spec created. `POST /v1/users/login` with the PASSWORD method: per-phone Redis lockout, EdDSA access tokens, opaque refresh tokens, one session per device. Method dispatch by `password_type`; BIOMETRIC reserved (1116). Codes 1114–1116, 2013–2015; HTTP 401 kind. `auth` config block. `inet` model fields switched to `*string`. |
 
 ### Open items
 
-- [ ] Automated tests (§11)
+- [x] Automated tests (§11)
 - [ ] `POST /v1/users/token/refresh` — rotation, reuse detection (revoke the session), `ROTATED` / `EXPIRED` statuses
 - [ ] `POST /v1/users/logout` and `AuthService.RequireUser` middleware (verify JWT, tenant claim = header, revoked-session check)
 - [ ] BIOMETRIC method + device key registration + verify endpoint (§2.2)

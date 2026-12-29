@@ -55,8 +55,11 @@ func (s *UserSessionService) Start(ctx c.Context, in StartSessionInput) (*models
 	return session, nil
 }
 
+// revoked_at is never earlier than issued_at (chk_session_revoked):
+// issued_at comes from the app clock, now() from the database clock at the
+// start of the transaction, and the two can disagree.
 const revokeDeviceSessionsSQL = `
-UPDATE user_sessions SET status_id = ?, revoked_at = now()
+UPDATE user_sessions SET status_id = ?, revoked_at = GREATEST(now(), issued_at)
 WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL
 RETURNING id`
 
